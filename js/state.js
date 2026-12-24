@@ -100,7 +100,7 @@ const date = v => (isDate(v) ? v : '');
 const int = (v, lo, hi, d) => Math.round(num(v, lo, hi, d));
 
 const ITEM = {
-  todo: x => ({ block: str(x.block), ...(x.project !== undefined ? { project: str(x.project) } : {}), due: date(x.due), pri: int(x.pri, 0, 3, 0), done: date(x.done), note: str(x.note, 2000), top: date(x.top), topAt: num(x.topAt, 0, 1e15, 0), ...(x.was ? { was: str(x.was, 300) } : {}), ...(arr(x.subs).length ? { subs: arr(x.subs).map(s => ({ id: str(s.id, 80) || uid(), title: str(s.title, 300) || 'Untitled', done: date(s.done) })) } : {}) }),
+  todo: x => ({ block: str(x.block), ...(x.project !== undefined ? { project: str(x.project) } : {}), due: date(x.due), ...(date(x.from) ? { from: x.from } : {}), pri: int(x.pri, 0, 3, 0), done: date(x.done), note: str(x.note, 2000), top: date(x.top), topAt: num(x.topAt, 0, 1e15, 0), ...(x.was ? { was: str(x.was, 300) } : {}), ...(arr(x.subs).length ? { subs: arr(x.subs).map(s => ({ id: str(s.id, 80) || uid(), title: str(s.title, 300) || 'Untitled', done: date(s.done) })) } : {}) }),
   rhythm: x => { const per = ['any', 'week', 'month', 'days'].includes(x.per) ? x.per : 'week'; return { block: str(x.block), per, n: int(x.n, 1, { any: 1, week: 7, month: 28, days: 365 }[per], 1), from: date(x.from) }; },
   event: x => (date(x.date) ? { block: str(x.block), date: x.date, time: isTime(x.time) ? x.time : '', cat: x.cat === 'work' ? 'work' : 'personal', done: date(x.done), note: str(x.note, 2000) } : null),
   goal: x => ({ block: str(x.block), date: date(x.date), ms: arr(x.ms).map(m => ({ id: str(m.id) || uid(), title: str(m.title, 300), done: !!m.done })) }),

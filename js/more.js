@@ -9,23 +9,28 @@ import { tidy } from './state.js';
 const results = r => html`<ul class="res">${r.map(x => html`<li><span class="${x.ok ? '' : 'bad'}" aria-label="${x.ok ? 'OK' : 'Problem'}">${x.ok ? '✓' : '!'}</span><span class="${x.ok ? '' : 'bad'}">${x.msg}${x.ok ? '' : html`<small>${x.line}</small>`}</span></li>`)}</ul>`;
 let draft = '';
 A.logger = () => {
-  show('Logger', html`<p class="mut sm">Paste the commands from Claude, one per line.</p><textarea class="fi" id="logbox" style="margin-top:10px;font-family:ui-monospace,Menlo,monospace;font-size:16px" aria-label="Commands" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="did | gym | legs">${'\n' + draft}</textarea><div id="logout"></div>
-    <div class="fa stick">${S.undo ? html`<button class="btn d" data-a="logUndo">Undo last run</button>` : ''}<button class="btn" data-a="logCopy">Copy instructions for Claude</button><button class="btn p" data-a="logRun" id="logrun" disabled>Run</button></div>`);
+  show('Logger', html`<p class="mut sm">Paste a list, one item per line. Start each with Work, Life or an activity, or put Work or Life on its own line above them.</p><textarea class="fi" id="logbox" style="margin-top:10px;font-family:ui-monospace,Menlo,monospace;font-size:16px" aria-label="Commands" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="- [ ] Work - Fix login - Time: Dec 28, 2026">${'\n' + draft}</textarea><div id="logout"></div>
+    <div class="fa stick">${S.undo ? html`<button class="btn d" data-a="logUndo">Undo last run</button>` : ''}<button class="btn" data-a="logCopy">Copy AI instructions</button><button class="btn p" data-a="logRun" id="logrun" disabled>Run</button></div>`);
   $('#logbox').oninput = preview; preview();
 };
 function preview() {
   draft = $('#logbox').value; const r = runLog(draft, S).results, n = r.filter(x => x.ok).length;
-  $('#logout').innerHTML = r.length ? html`<p class="lab" style="margin-top:12px">Preview</p>${results(r)}` : '';
+  const lost = r.filter(x => x.where).length;
+  $('#logout').innerHTML = r.length ? html`${lost ? html`<div class="ask"><p class="sm">${plural(lost, 'line')} ${lost === 1 ? 'does' : 'do'} not say where to go. Put ${lost === 1 ? 'it' : 'them'} in:</p><div class="chips" style="margin-top:8px">${['Work', 'Life'].map(w => html`<button class="chip" data-a="logTo" data-x="${w}">${w}</button>`)}</div></div>` : ''}<p class="lab" style="margin-top:12px">Preview</p>${results(r)}` : '';
   $('#logrun').disabled = !n; $('#logrun').textContent = n ? `Run ${plural(n, 'line')}` : 'Run';
 }
+A.logTo = place => { // put the name in front of the lines that had none
+  const at = new Set(runLog(draft, S).results.filter(x => x.where).map(x => x.at));
+  $('#logbox').value = draft.split(/\r?\n/).map((l, i) => (at.has(i) ? l.trim().replace(/^((?:[-*•]\s+)?(?:\[[^\]]?\]\s*)?)/, (_, box) => `${box}${place} - `) : l)).join('\n'); preview();
+};
 A.logRun = () => {
   const r = runLog($('#logbox').value, S), bad = r.results.filter(x => !x.ok); if (bad.length === r.results.length) return;
   r.state.undo = { ...diff(S, r.state), dates: r.dates }; replace(r.state); commit(...(r.dates.length ? since(r.dates.toSorted()[0]) : []));
-  draft = bad.map(x => x.line).join('\n');
+  draft = bad.map(x => x.keep).join('\n');
   show('Logged', html`${results(r.results)}${bad.length ? html`<p class="mut sm" style="margin-top:10px">${plural(bad.length, 'line')} not logged. Kept in the box so you can fix ${bad.length === 1 ? 'it' : 'them'}.</p>` : ''}<div class="fa"><button class="btn" data-a="logUndo">Undo</button>${bad.length ? html`<button class="btn" data-a="logger">Fix</button>` : ''}<button class="btn p" data-a="close">Done</button></div>`);
 };
 A.logUndo = () => { const u = S.undo; if (!u) return; revert(S, u); S.undo = null; close(); commit(...(u.dates?.length ? since(u.dates.toSorted()[0]) : [])); toast('Last run undone'); };
-A.logCopy = async () => { const t = instructions(S); try { await navigator.clipboard.writeText(t); toast('Copied. Paste it at the start of a Claude chat.'); } catch { show('Instructions for Claude', html`<p class="mut sm">Select all and copy.</p><textarea class="fi" style="height:50dvh" readonly>${'\n' + t}</textarea>`); } };
+A.logCopy = async () => { const t = instructions(S); try { await navigator.clipboard.writeText(t); toast('Copied. Paste it at the start of a chat with Claude or any AI.'); } catch { show('AI instructions', html`<p class="mut sm">Select all and copy.</p><textarea class="fi" style="height:50dvh" readonly>${'\n' + t}</textarea>`); } };
 
 /* menu */
 A.menu = () => show('Menu', html`${[['manual', 'Manual', S.manual ? 'Your work manual' : 'Not imported yet'], ['backup', 'Backup', S.settings.lastBackup ? `Last export ${md(S.settings.lastBackup)}` : 'Never exported'], ['newTab', 'New tab', 'Add your own tab to the bar'], ['settings', 'Settings', `Currency: ${S.settings.currency}`]].map(([a, t, d]) => html`<button class="opt" data-a="${a}">${t}<small>${d}</small></button>`)}`);

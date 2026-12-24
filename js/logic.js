@@ -56,13 +56,26 @@ export function makeActivity(S, id, now) {
   if (x.done) S.entries.push({ id: uid(), kind: 'did', itemId: x.id, date: x.done, note: x.note || '', mins: 0 });
 }
 
+export const sameName = (a, b) => { const k = s => s.toLowerCase().replace(/[?!.\s]+$/, '').replace(/\s+/g, ' ').trim(); return k(a) === k(b); };
+// One record per activity and day; a second one only adds what is new. Returns false if nothing changed.
+export function logDid(S, r, date, note = '', mins = 0) {
+  const e = S.entries.find(x => x.kind === 'did' && x.itemId === r.id && x.date === date);
+  if (!e) { S.entries.push({ id: uid(), kind: 'did', itemId: r.id, date, note, mins }); return true; }
+  const more = note && !e.note.toLowerCase().includes(note.toLowerCase()); if (more) e.note = [e.note, note].filter(Boolean).join(', '); if (mins && mins !== e.mins) { e.mins = mins; return true; } return !!more;
+}
+// A planned activity is a to-do with the activity's name in the same area.
+export const activityFor = (S, x) => S.items.find(r => r.kind === 'rhythm' && r.block === x.block && sameName(r.title, x.title));
+
 /* ---------- to-dos ---------- */
 export const PRI = ['', 'low', 'medium', 'high'];
 export const byTodo = (a, b) => (!!a.done - !!b.done) || (a.due || '9').localeCompare(b.due || '9') || (b.pri || 0) - (a.pri || 0);
-export function todoOn(x, date, now) {
+// Counts towards the day's score: due that day, overdue today, or finished that day.
+export function todoDue(x, date, now) {
   if (!x.due) return false;
-  return x.due === date || (x.due < date && (x.done ? x.done === date : date === now));
+  return x.due === date || (x.due < date && (x.done ? x.done === date : date === now)) || (!!x.from && x.done === date);
 }
+// On the day's list: also every day from when it was opened (or due) until it is done, up to today.
+export const todoOn = (x, date, now) => todoDue(x, date, now) || (!!x.due && !x.done && (x.from && x.from < x.due ? x.from : x.due) <= date && date <= now);
 
 /* ---------- work: project > task > steps ---------- */
 export const isTask = x => x.kind === 'todo' && x.project !== undefined;
@@ -81,7 +94,7 @@ export function workText(l) {
 }
 // A day's work goal is one task's worth of progress, or more when more tasks are due. Extra work never lowers it.
 export function workScore(S, date, now) {
-  const l = workOn(S, date), due = S.items.filter(x => isTask(x) && todoOn(x, date, now)).length;
+  const l = workOn(S, date), due = S.items.filter(x => isTask(x) && todoDue(x, date, now)).length;
   if (!l.length && !due && !(date === now && openTasks(S).length)) return null;
   const all = Math.max(1, due), sum = l.reduce((a, w) => a + (w.finished ? 1 : w.made), 0);
   return { done: Math.round(Math.min(all, sum) * 100) / 100, all };
@@ -99,14 +112,14 @@ export function reopenTask(S, x) {
 }
 
 /* ---------- day score ---------- */
-const itemOf = (S, x) => ({ key: x.id, kind: 'todo', task: isTask(x), title: x.title, on: !!x.done, a: 'todo', x: x.id, due: x.due, done: x.done, note: x.note });
+const itemOf = (S, x, wait = false) => ({ wait, key: x.id, kind: 'todo', task: isTask(x), title: x.title, on: !!x.done, a: 'todo', x: x.id, due: x.due, from: x.from, done: x.done, note: x.note });
 export const countFor = (S, ref, date) => S.entries.find(e => e.kind === 'count' && e.ref === ref && e.date === date)?.n || 0;
 export const rateFor = (S, ref, date) => S.entries.find(e => e.kind === 'rate' && e.ref === ref && e.date === date)?.n || 0;
 export const trackOn = (S, ref, date) => S.entries.some(e => e.kind === 'track' && e.ref === ref && e.date === date);
 export const topFor = (S, date) => S.items.filter(x => x.kind === 'todo' && x.top === date).sort((a, b) => (a.topAt || 0) - (b.topAt || 0)).slice(0, 3);
 
 export function blockItems(S, b, date, now) {
-  const todos = f => S.items.filter(x => x.kind === 'todo' && f(x)).sort(byTodo).map(x => itemOf(S, x));
+  const todos = f => S.items.filter(x => x.kind === 'todo' && f(x)).sort(byTodo).map(x => itemOf(S, x, !!x.due && !todoDue(x, date, now))); // wait: listed, but not scored
   const rhythms = () => S.items.filter(x => x.kind === 'rhythm' && x.block === b.id).flatMap(r => {
     const dates = didDates(S, r.id), on = dates.includes(date);
     return on || dueOn(r, dates, date, now) ? [{ key: r.id, kind: 'rhythm', title: r.title, on, a: 'did', x: r.id, sub: rhythmText(r) }] : [];
@@ -133,7 +146,7 @@ export const eventsOn = (S, date) => S.items.filter(x => x.kind === 'event' && x
 export function scoreGroups(S, date, now) {
   const seen = new Set();
   const out = S.tabs.map(t => {
-    const items = tabItems(S, t, date, now).filter(i => !i.task && !seen.has(i.key) && seen.add(i.key));
+    const items = tabItems(S, t, date, now).filter(i => !i.task && !i.wait && !seen.has(i.key) && seen.add(i.key));
     const w = (t.id === 'work' && t.blocks.some(b => b.type === 'projects' && b.today) && workScore(S, date, now)) || { done: 0, all: 0 };
     return { name: t.name, color: t.color, done: items.filter(i => i.on).length + w.done, all: items.length + w.all };
   }).filter(g => g.all);

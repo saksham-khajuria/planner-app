@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runLog, instructions } from '../js/logger.js';
-import { blank, block } from '../js/state.js';
-import { diff, revert, countFor } from '../js/logic.js';
+import { blank, block, tidy } from '../js/state.js';
+import { diff, revert, countFor, todoOn, todoDue } from '../js/logic.js';
 
 const now = '2026-12-23', eq = assert.deepEqual;
 function setup() {
@@ -62,4 +62,57 @@ test('steps can be added and done by command, and the last finished task clears 
   const S = setup(), r = runLog('task | App | Login\nstep | login | Build form\nstep | login | Test it\nstepdone | login | build | on 2026-12-22\nstepdone | login | nope', S, now);
   eq(r.results.map(x => x.ok), [true, true, true, true, false]); const t = r.state.items.find(i => i.title === 'Login'); eq(t.subs.map(s => s.done), ['2026-12-22', '']); eq(r.dates, ['2026-12-22']);
   const n = runLog('done | login', r.state, now).state; eq(n.items.some(i => i.kind === 'project'), false);
+});
+
+/* ---------- checklist lines ---------- */
+const list = `- [x] Work - Report for Alex - Time: Dec 22, 2026 at 11:00 AM
+- [x] Work - Fixing - 12/20/26, 9:53 PM - Time: Dec 19, 2026 at 3:00 PM
+- [ ] Life - Pack and check bag - 12/24/26, 6:48 PM - Time: Dec 19, 2026 at 4:00 PM
+- [ ] Life - Cook - Time: Dec 28, 2026 at 8:00 PM
+- [ ] Life - Gym? - Time: Dec 20, 2026 at 3:00 PM
+- [ ] Work - No date`;
+const todos = S => S.items.filter(i => i.kind === 'todo').map(i => [i.title, i.due, i.done]);
+const want = [['Report for Alex', '2026-12-22', '2026-12-22'], ['Fixing', '2026-12-19', '2026-12-19'], ['Pack and check bag', '2026-12-24', ''], ['Cook', '2026-12-28', ''], ['Gym', '2026-12-20', ''], ['No date', now, '']];
+test('a pasted checklist goes to the right day, with Time winning over a timestamp', () => {
+  const S = setup(), r = runLog(list, S, now); eq(r.results.filter(x => !x.ok), []); eq(todos(r.state), want);
+  const u = structuredClone(r.state); revert(u, diff(S, r.state)); eq(todos(u), []);
+  const items = r.state.items, life = S.tabs.find(t => t.id === 'life').blocks; eq(items.find(i => i.title === 'Gym' && i.kind === 'todo').block, life[0].id); eq(items.find(i => i.title === 'Cook').block, life.find(b => b.title === 'Admin').id); eq(items.find(i => i.title === 'Fixing').block, '');
+});
+test('prefix before the box, headings, odd spaces and a missing dash read the same', () => {
+  const front = list.replace(/- (\[.\]) (Work|Life) - /g, '$2 - $1 '), heads = `Work\n${list.split('\n').filter(l => l.includes('Work')).join('\n')}\n\n## Life:\n${list.split('\n').filter(l => l.includes('Life')).join('\n')}`.replace(/(\[.\]) (Work|Life) - /g, '$1 ');
+  const sorted = t => todos(runLog(t, setup(), now).state).sort(), w = [...want].sort();
+  for (const t of [front, heads, list.replace(/ (AM|PM)/g, '\u202f$1'), list.replace(/ - Time:/g, ' Time:'), list.replace(/ - /g, ' – ')]) eq(sorted(t), w);
+});
+test('pasting a list twice adds nothing, and ticking it later completes the same items', () => {
+  const a = runLog(list, setup(), now).state, b = runLog(list, a, now); eq(todos(b.state), todos(a)); eq(b.state.entries, a.entries);
+  const c = runLog(list.replaceAll('[ ]', '[x]').replace('Gym?', 'Gym - legs - 45 min'), a, now).state;
+  eq(todos(c).map(x => x[0]), ['Report for Alex', 'Fixing', 'Pack and check bag', 'Cook', 'No date']); eq(todos(c).every(x => x[2] && x[2] <= now), true);
+  eq(c.entries.filter(e => e.kind === 'did').map(e => [e.itemId, e.date, e.note, e.mins]), [['gym', '2026-12-20', 'legs', 45]]);
+});
+test('lines with no place or a bad date are refused and change nothing', () => {
+  const S = setup(), r = runLog('- [ ] Call Sam\n- [ ] Work - Plan - Time: soon', S, now); eq(r.results.map(x => [x.ok, x.where]), [[false, true], [false, false]]); eq(r.state, S);
+});
+test('projects, steps, events, money and new activities work as checklist lines', () => {
+  const r = runLog('[ ] Work - Portal > Login > Build form\n[ ] Event - Flight - Time: Dec 28, 2026 at 3:00 PM\n[x] Money - 14 - Food - Lunch\n[x] Pomodoro - 5\n[x] Activity - Fitness > Swim - 10 laps\n[x] Note - Hello', setup(), now), it = r.state.items;
+  eq(r.results.slice(0, 5).map(x => x.ok), [true, true, true, true, true]); eq(it.find(i => i.title === 'Login').subs[0].title, 'Build form'); eq(it.find(i => i.kind === 'event').time, '15:00');
+  const e = r.state.entries; eq(e.filter(x => x.kind === 'session').length, 5); eq(e.find(x => x.kind === 'expense').amount, 14); eq(e.find(x => x.kind === 'did').itemId, it.find(i => i.title === 'Swim').id);
+});
+test('the example in the AI instructions is accepted by the logger', () => {
+  const S = setup(), t = instructions(S, now), ex = t.slice(t.indexOf('You:\n') + 5, t.indexOf('MY NAMES')).trim(), r = runLog(ex, S, now); eq(r.results.map(x => x.ok), [true, true, true, true]);
+});
+
+test('an unlabelled date on an open item is its deadline, and Time is the day it goes on the list', () => {
+  const S = setup(), a = runLog('- [ ] Life - Pack bag - 12/24/26, 6:48 PM - Time: Dec 19, 2026 at 4:00 PM', S, now).state, x = a.items.find(i => i.title === 'Pack bag');
+  eq([x.from, x.due, x.done], ['2026-12-19', '2026-12-24', '']);
+  const day = n => `2026-12-${n}`; eq([18, 19, 20, 23, 24, 25].map(n => todoOn(x, day(n), now)), [false, true, true, true, true, false]); eq([19, 23, 24].map(n => todoDue(x, day(n), now)), [false, false, true]);
+  eq([24, 27].map(n => todoOn(x, day(n), day(27))), [true, true]); // late: still there until done
+  for (const l of ['- [ ] Life - Pack bag - Due: Dec 24, 2026 - Time: Dec 19, 2026', 'Life - Pack bag Due: Dec 24, 2026 Time: Dec 19, 2026 at 4:00 PM', '[ ] Life - Pack bag - Time: Dec 19, 2026 - by Dec 24']) { const y = runLog(l, S, now).state.items.find(i => i.title === 'Pack bag'); eq([y?.from, y?.due], [x.from, x.due], l); }
+  const only = runLog('- [ ] Work - App > Login - Due: Jan 10, 2027', S, now).state.items.find(i => i.title === 'Login'); eq([only.from, only.due], [now, '2027-01-10']);
+  const moved = runLog('- [ ] Life - Pack bag - Due: Dec 26, 2026 - Time: Dec 19, 2026', a, now).state.items.filter(i => i.title === 'Pack bag'); eq(moved.map(i => i.due), ['2026-12-26']);
+  const fin = runLog('- [x] Life - Pack bag - Time: Dec 22, 2026', a, now), f = fin.state.items.filter(i => i.title === 'Pack bag'); eq(f.map(i => i.done), ['2026-12-22']); eq(todoOn(f[0], day(23), now), false); eq(runLog('- [x] Life - Pack bag - Time: Dec 22, 2026', fin.state, now).state, fin.state);
+  eq(tidy(structuredClone(a)).items.find(i => i.title === 'Pack bag').from, '2026-12-19');
+});
+test('saying an activity was done clears the earlier plan for it once', () => {
+  const S = setup(), a = runLog('- [ ] Life - Gym - Time: Dec 20, 2026', S, now).state, b = runLog('- [x] Life - Gym - legs', a, now).state;
+  eq(b.items.some(i => i.kind === 'todo'), false); eq(b.entries.filter(e => e.kind === 'did').map(e => [e.date, e.note]), [[now, 'legs']]); eq(runLog('Gym - Dec 20', S, now).state.entries[0].date, '2026-12-20');
 });

@@ -1,8 +1,7 @@
 // Turns pasted commands into changes. Plain code: no AI, no network. It works on a copy, so a preview changes nothing.
-import { isTask, finishTask, isDate, isTime, today as realToday, uid, topFor, countFor, billPaid, cents, catsOf, catName, PRI, monthOf } from './logic.js';
+import { isTask, finishTask, isDate, isTime, today as realToday, uid, topFor, countFor, billPaid, cents, catsOf, catName, PRI, monthOf, pruneProject } from './logic.js';
+import { Problem, fail, heading, readLine } from './paste.js';
 
-class Problem extends Error {}
-const fail = m => { throw new Problem(m); };
 
 export function find(list, name, what) {
   if (!name) fail(`Missing ${what} name`);
@@ -118,51 +117,84 @@ const COMMANDS = {
   },
 };
 
+const tidyLine = l => l.trim().replace(/^(?:[-*•]|\d+[.)])\s+/, '').replace(/^`+|`+$/g, '').trim();
 export function runLog(text, state, now = realToday()) {
-  const S = structuredClone(state);
-  const lines = text.split(/\r?\n/).map(l => l.trim().replace(/^(?:[-*•]|\d+[.)])\s+/, '').replace(/^`+|`+$/g, '').trim()).filter(l => l && !/^(text|plaintext)$/i.test(l));
-  const dates = new Set();
-  const results = lines.map(line => {
-    const [cmd, ...parts] = line.replace(/^(pomodoro)\s+(\d+)/i, '$1 | $2').split('|').map(s => s.trim()), key = cmd.toLowerCase();
+  const S = structuredClone(state), dates = new Set(), prune = new Set(), results = [];
+  let head = '';
+  text.split(/\r?\n/).forEach((raw, at) => {
+    const line = tidyLine(raw); if (!line || /^(text|plaintext|markdown)$/i.test(line)) return;
+    const h = heading(line); if (h) { head = h; return; }
+    const parts = line.replace(/^(pomodoro)\s+(\d+)(?=\s*(?:\||$))/i, '$1 | $2').split('|').map(s => s.trim()), key = parts[0].toLowerCase();
+    const old = parts.length > 1 && Object.hasOwn(COMMANDS, key), before = structuredClone(S);
     try {
-      if (!Object.hasOwn(COMMANDS, key)) fail(`Unknown command "${cmd.slice(0, 40)}"`);
-      const [msg, d] = COMMANDS[key](S, parts, now);
+      const [msg, d] = old ? COMMANDS[key](S, parts.slice(1), now) : readLine(S, line, now, head, prune);
       if (d) dates.add(d);
-      return { line, ok: true, msg };
-    } catch (e) { if (!(e instanceof Problem)) throw e; return { line, ok: false, msg: e.message }; }
+      results.push({ line, at, ok: true, msg });
+    } catch (e) { if (!(e instanceof Problem)) throw e; Object.assign(S, before); results.push({ line, at, ok: false, msg: e.message, where: !!e.where, keep: head && !old ? `${head[0].toUpperCase()}${head.slice(1)} - ${line}` : line }); }
   });
+  for (const id of prune) pruneProject(S, id); // after the whole list, so a project is not dropped halfway through it
   return { state: S, results, dates: [...dates] };
 }
 
-// Names only: no amounts, notes or history.
+// Names only: no amounts, notes or history. Written so any assistant can follow it.
 export function instructions(S, now = realToday()) {
-  const names = k => S.items.filter(i => i.kind === k).map(i => i.title).join(', ') || 'none yet';
-  const blocks = types => S.tabs.flatMap(t => t.blocks.filter(b => types.includes(b.type)).map(b => `${t.name} > ${b.title}`)).join(', ') || 'none yet';
-  return `You turn what I say into commands for my planner app. Today is ${now}.
-Reply with one code block only: one command per line, no other text. Use | between parts. Dates are YYYY-MM-DD, times are 24-hour. Use my existing names exactly. If something is unclear, ask me instead of guessing.
+  const names = k => S.items.filter(i => i.kind === k).map(i => i.title), or = (l, none) => l.join(', ') || none;
+  const blocks = types => S.tabs.flatMap(t => t.blocks.filter(b => types.includes(b.type)).map(b => ({ t, b })));
+  const areas = blocks(['area', 'todo']).map(({ b }) => b.title), acts = blocks(['area', 'rhythm']).map(({ b }) => [b.title, S.items.filter(i => i.kind === 'rhythm' && i.block === b.id).map(i => i.title)]).filter(([, l]) => l.length);
+  const open = S.items.filter(i => isTask(i) && !i.done), pr = id => S.items.find(p => p.kind === 'project' && p.id === id)?.title, trackers = blocks(['counter', 'rating', 'tracker']), bills = names('bill');
+  const day = new Date(`${now}T12:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
+  return `You turn what I say, or a list I paste, into lines for my planner app. I will paste your reply into the app, so follow the format exactly.
+Today is ${day}.
 
-pomodoro | number of 25-minute sessions | what on
-done | open task title
-task | Project | Task title | due 2026-12-26 | high
-step | open task title | step
-stepdone | open task title | step title
-${S.tabs.some(t => t.blocks.some(b => b.type === 'top3')) ? 'top3 | open task title\n' : ''}did | activity | short note | 45 min
-todo | List | Title | due 2027-01-10
-add | Tab | Title | due 2027-01-10
-event | 2026-12-24 11:00 | Title | work
-next | my next step
-note | free text
-spent | 12.50 | Food | what it was
-paid | bill name
-log | Tab | Tracker | number
+FORMAT
+One item per line, in a single code block, with no other text:
+- [ ] Place - Title - Due: Dec 28, 2026 - Time: Dec 24, 2026
 
-Optional: due and low/medium/high on task, todo and add. Add "| on 2026-12-22" to did, done, stepdone, pomodoro, spent or log for a past day. Events are work or personal. Spending categories: ${catsOf(S).join(', ')}, or a new one if none fits.
+[ ] means still to do. [x] means done. Separate the parts with " - ".
+Time: for [ ] the day it goes on my list, for [x] the day I did it. Leave it out if that is today.
+Due: the deadline or reminder date. Leave it out if there is none.
+An open item stays on my list every day from Time until I tick it.
 
-Tabs: ${S.tabs.map(t => t.name).join(', ')}
-Projects: ${names('project')}
-Open tasks: ${S.items.filter(i => i.kind === 'todo' && !i.done).map(i => i.title).join(', ') || 'none yet'}
-Activities for did: ${names('rhythm')}
-Lists for todo: ${blocks(['todo', 'area'])}
-Trackers for log: ${blocks(['counter', 'rating', 'tracker'])}
-Bills: ${names('bill')}`;
+PLACES
+Work
+- [ ] Work - Task
+- [ ] Work - Project > Task
+- [ ] Work - Project > Task > Step
+Life
+- [ ] Life - To-do
+- [ ] Life - Area > To-do
+Activities (things I do again and again, such as the ones listed below)
+- [x] Life - Activity - what I did - 45 min
+- [ ] Life - Activity   (planned, not done yet)
+- [x] Activity - Area > New activity - what I did   (a new one that is not listed below)
+Other
+- [ ] Event - Title - Time: Dec 28, 2026 at 3:00 PM   (something that happens at a fixed time: appointment, meeting, flight)
+- [x] Money - 12.50 - Category - What it was for
+- [x] Pomodoro - 5
+- [x] Note - Free text
+${trackers.length ? 'log | Tab | Tracker | number\n' : ''}${bills.length ? 'paid | Bill name\n' : ''}
+RULES
+1. If my list already has "Time: ...", copy it unchanged.
+2. A date in my list with no label, such as "12/28/26, 6:48 PM", is a reminder. On a [ ] item write it as "Due: Dec 28, 2026". On an [x] item leave it out if there is also a Time.
+3. Keep every item, in the same order, with [x] and [ ] as I had them. Keep my titles; only fix clear typos.
+4. Use my existing names below exactly. Create a new project only if I name one.
+5. Job, code, tickets and meeting prep are Work. Home, health, errands, travel and paperwork are Life. If a Life item is one of my activities, use the activity's name.
+6. Add " - high", " - medium" or " - low" to a to-do only if I give a priority.
+7. "I did X" is [x]. "I need to", "remind me to" or "I will" is [ ]. A to-do with a deadline is not an Event.
+8. If you cannot tell where something goes or what day I mean, ask me before writing the list.
+
+EXAMPLE
+Me: finished the PR for Sam on Tuesday, did chest at the gym for 50 minutes, I have to renew my passport by Jan 10, lunch was 14 dollars
+You:
+- [x] Work - PR for Sam - Time: ${(() => { const d = new Date(`${now}T12:00`); d.setDate(d.getDate() - ((d.getDay() + 5) % 7 || 7)); return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); })()}
+- [x] Life - Gym - chest - 50 min
+- [ ] Life - Admin > Renew passport - Due: Jan 10, ${+now.slice(0, 4) + (now.slice(5) > '01-10' ? 1 : 0)}
+- [x] Money - 14 - Food - Lunch
+
+MY NAMES
+Projects: ${or(names('project'), 'none yet')}
+Open tasks: ${or(open.map(i => (pr(i.project) ? `${pr(i.project)} > ${i.title}` : i.title)), 'none yet')}
+Life areas: ${or(areas, 'none yet')}
+Activities: ${acts.map(([a, l]) => `${a}: ${l.join(', ')}`).join('; ') || 'none yet'}
+Spending categories: ${catsOf(S).join(', ')}, or a new one if none fits${trackers.length ? `\nTrackers: ${trackers.map(({ t, b }) => `${t.name} > ${b.title}`).join(', ')}` : ''}${bills.length ? `\nBills: ${bills.join(', ')}` : ''}`;
 }

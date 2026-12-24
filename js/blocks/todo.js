@@ -1,7 +1,7 @@
 import { S } from '../db.js';
 import { html, A, F, BLOCKS, card, check, ib, icon, empty, addForm, commit, undoable, toast, edit, item, add, ui, col, md, plural, render } from '../ui.js';
 import { bar } from '../charts.js';
-import { today, byTodo, PRI, pct, topFor, isTask, pruneProject } from '../logic.js';
+import { today, byTodo, PRI, pct, topFor, isTask, pruneProject, activityFor, logDid } from '../logic.js';
 
 const PCOL = ['', 'sage', 'peach', 'coral'];
 export const actDay = () => (ui.sel > today() ? today() : ui.sel); // ticks on a future day count for today
@@ -19,7 +19,9 @@ export function todoList(list, key, star) {
   return html`<ul>${[...open, ...recent, ...(shown ? old : [])].map(x => todoRow(x, star))}</ul>${old.length ? html`<button class="btn" data-a="showDone" data-x="${key}">${shown ? 'Hide' : 'Show'} ${old.length} finished</button>` : ''}`;
 }
 A.showDone = k => { ui['open' + k] = !ui['open' + k]; render(); };
-A.todo = id => { const x = item(id); if (isTask(x)) return A[x.done ? 'reopen' : 'finish'](id); const d = actDay(), was = x.done; undoable(was ? `${x.title}: not done` : `${x.title}: done`, () => { x.done = was ? '' : d; }, [d, was, x.due].filter(k => k && k <= today())); };
+A.todo = id => { const x = item(id); if (isTask(x)) return A[x.done ? 'reopen' : 'finish'](id); const d = actDay(), was = x.done, r = !was && activityFor(S, x);
+  if (r) return undoable(`${x.title}: done`, () => { S.items = S.items.filter(i => i !== x); logDid(S, r, d, x.note); }, [d, x.due].filter(k => k && k <= today())); // a planned activity becomes a record
+  undoable(was ? `${x.title}: not done` : `${x.title}: done`, () => { x.done = was ? '' : d; }, [d, was, x.due].filter(k => k && k <= today())); };
 A.star = id => {
   const x = item(id);
   if (x.top === ui.sel) x.top = '';
