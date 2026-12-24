@@ -1,6 +1,7 @@
 // "Right now": one thing to do, picked for you. Done, start a timer, or see something else.
 import { S } from '../db.js';
-import { html, A, BLOCKS, icon, ui, col, time, render, hero } from '../ui.js';
+import { html, A, BLOCKS, icon, ui, col, time, render } from '../ui.js';
+import { theme } from '../looks.js';
 import { bar } from '../charts.js';
 import { today, nextUp, timerLeft, tabItems, pct, progress } from '../logic.js';
 import { clock } from './work.js';
@@ -23,12 +24,12 @@ const tab = id => S.tabs.find(t => t.id === id);
 const WHY = { soon: 'Coming up', focus: 'Working on', due: 'For today', late: 'Overdue', habit: 'Due today', pin: 'Pinned', any: 'Anytime' };
 function nowCard(b) {
   const x = pick(), t = S.timer, busy = t.st === 'run' || t.st === 'pause';
-  if (!x) return html`<section class="card nowc" data-b="${b.id}"><span class="lab">${b.title}</span><h2>All clear</h2><p class="mut">${hero() ? 'No chaos right now. Recharge, or pick something up.' : 'No boulder waiting. Rest, or pick one up.'}</p><div class="nowb"><button class="btn p" data-a="${adminOf() ? 'quick' : 'newTask'}">${icon('plus')}Add something</button></div></section>`;
+  if (!x) return html`<section class="card nowc" data-b="${b.id}"><span class="lab">${b.title}</span><h2>All clear</h2><p class="mut">${theme()?.clear || 'No boulder waiting. Rest, or pick one up.'}</p><div class="nowb"><button class="btn p" data-a="${adminOf() ? 'quick' : 'newTask'}">${icon('plus')}Add something</button></div></section>`;
   const task = x.kind === 'task', step = task && x.item.subs?.find(s => !s.done), done = step ? ['step', `${x.id}|${step.id}`] : [{ task: 'finish', todo: 'todo', habit: 'did', slot: 'slot', event: 'event' }[x.kind], x.id];
   const open = { task: ['page', `task|${x.id}`], todo: ['editTodo', x.id], habit: ['editRhythm', x.id], slot: ['editSlot', x.id], event: ['editEvent', x.id] }[x.kind];
   const color = task || x.item.cat === 'work' ? tab('work').color : x.kind === 'slot' ? 'slate' : tab('life').color;
   const sub = step ? x.item.title : task || x.kind === 'todo' ? whenText(x.item).replace(/^./, c => c.toUpperCase()) : x.item.time ? time(x.item.time) : '';
-  return html`<section class="card nowc ${ui.swap ? 'swap' : ''} ${t.st === 'run' ? 'locked' : ''}" data-b="${b.id}" style="${col(color)}"><div class="ch"><span class="lab">${b.title} · ${hero() && t.st === 'run' ? 'Hyperfocus' : WHY[x.why]}</span>${busy ? html`<button class="tag num" data-a="openTimer" aria-label="Open the focus timer">${icon('target')}<span class="clock">${clock(timerLeft(t, Date.now()))}</span></button>` : ''}</div>
+  return html`<section class="card nowc ${ui.swap ? 'swap' : ''} ${t.st === 'run' ? 'locked' : ''}" data-b="${b.id}" style="${col(color)}"><div class="ch"><span class="lab">${b.title} · ${(t.st === 'run' && theme()?.focus) || WHY[x.why]}</span>${busy ? html`<button class="tag num" data-a="openTimer" aria-label="Open the focus timer">${icon('target')}<span class="clock">${clock(timerLeft(t, Date.now()))}</span></button>` : ''}</div>
     <h2><button data-a="${open[0]}" data-x="${open[1]}">${step ? step.title : x.item.title}</button></h2>${sub ? html`<p class="mut">${sub}</p>` : ''}${task && x.item.subs?.length ? bar(Math.round(progress(x.item) * 100), x.item.title) : ''}
     <div class="nowb"><button class="btn p" data-push data-a="${done[0]}" data-x="${done[1]}">${icon('check')}Done</button><button class="btn" data-a="focusGo">${t.st === 'run' ? 'Pause' : t.st === 'pause' ? 'Resume' : html`${icon('play')}${t.mins} min`}</button>${x.more ? html`<button class="ib" data-a="skip" data-x="${x.id}" aria-label="Show something else">${icon('swap')}</button>` : ''}</div></section>`;
 }

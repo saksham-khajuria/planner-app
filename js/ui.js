@@ -29,10 +29,12 @@ export const lookFor = (...names) => { for (const n of names) { const hit = LOOK
 // Each area of life keeps its own colour everywhere.
 const HUES = ['coral', 'plum', 'slate', 'rose', 'sage', 'peach', 'amber', 'sand'];
 export const areaColor = id => { const i = S.tabs.flatMap(t => t.blocks).filter(b => ['area', 'rhythm'].includes(b.type)).findIndex(b => b.id === id); return i < 0 ? 'sage' : HUES[i % HUES.length]; };
-// The hero theme draws the same colours louder.
-export const hero = () => document.documentElement.dataset.theme === 'hero';
-const LOUD = { amber: '#FFC53D', sage: '#3CC9A7', rose: '#FF8FB8', coral: '#FF7A66', peach: '#FFA45C', plum: '#B48CFF', slate: '#5CC4E8', sand: '#E6D25A' };
-export const col = c => `--c:${(hero() ? LOUD[c] || LOUD.amber : COLORS[c]) || COLORS.amber}`;
+// The drawn themes have their own version of each colour.
+const INKS = {
+  hero: { amber: '#FFC53D', sage: '#3CC9A7', rose: '#FF8FB8', coral: '#FF7A66', peach: '#FFA45C', plum: '#B48CFF', slate: '#5CC4E8', sand: '#E6D25A' },
+  shade: { amber: '#E0AE52', sage: '#86AE84', rose: '#CF949B', coral: '#D3825F', peach: '#DFA67C', plum: '#9A92C0', slate: '#78A0B4', sand: '#C9B983' },
+};
+export const col = c => { const l = INKS[document.documentElement.dataset.theme] || COLORS; return `--c:${l[c] || l.amber}`; };
 export const ib = (n, label, a, x = '', off = false) => html`<button class="ib" type="button" data-a="${a}" data-x="${x}" aria-label="${label}" ${off ? html`disabled` : ''}>${icon(n)}</button>`;
 export const check = (on, a, x, label) => html`<button class="ck" type="button" role="checkbox" aria-checked="${!!on}" data-a="${a}" data-x="${x}" aria-label="${label}">${icon('check')}</button>`;
 export const empty = t => html`<p class="emp">${t}</p>`;

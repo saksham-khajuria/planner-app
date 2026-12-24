@@ -7,7 +7,7 @@ import './blocks/todo.js'; import './blocks/rhythm.js'; import './blocks/tracker
 import { tick, again } from './blocks/work.js';
 import { canSync, startSync, syncNotice, syncText } from './cloud.js';
 import { chips, roll } from './climb.js';
-import { dash } from './hero.js';
+import { theme } from './looks.js';
 import './blocks/pins.js'; import './blocks/anytime.js'; import './blocks/now.js'; import './blocks/day.js'; import './blocks/money.js';
 
 const keyOf = i => `${i.form?.dataset.f}|${i.form?.dataset.x}|${i.name}`;
@@ -24,7 +24,7 @@ onRender(() => {
   view.innerHTML = html`${syncNotice() || (backupDue() ? html`<div class="notice"><span>It is time to back up your planner.</span><button class="btn" data-a="backup">Back up</button>${ib('x', 'Remind me tomorrow', 'snooze')}</div>` : '')}${tabView()}`;
   for (const i of view.querySelectorAll('form input')) { const k = keyOf(i); if (typed.has(k)) i.value = typed.get(k); if (focus?.form === k) i.focus({ preventScroll: true }); }
   if (focus?.a) [...view.querySelectorAll(`[data-a="${focus.a}"]`)].find(b => b.dataset.x === focus.x)?.focus({ preventScroll: true });
-  nav.scrollLeft = x; roll(); dash();
+  nav.scrollLeft = x; roll(); theme()?.move();
   if (ui.enter) nav.querySelector('[aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   ui.enter = false; document.title = `${current().name} · Planner`;
 });

@@ -24,11 +24,11 @@ npm run stamp                 # run before every push: updates the offline file 
 - Weeks run Sunday to Saturday. An activity with no target is never due and only adds to a day.
 - Tiles open pages: register one in `PAGES` and link to it with `tile('kind|id', ...)`.
 - `js/climb.js` draws Today's hill: the day score is how far up the boulder is. `nextUp` in `js/logic.js` picks the one thing shown under Right now.
-- Two themes, picked under menu → Theme and saved per device: Sisyphus (light or dark) and Sidetrack (one mode). `js/hero.js` draws Sidetrack, an original character, with one scene per page in `ART`; a new kind in `PAGES` needs a scene there. Its styles are under `[data-theme=hero]`.
+- Three themes, picked under menu → Theme and saved per device: Sisyphus (light or dark), Sidetrack and Shade (one mode each). `js/hero.js` draws Sidetrack and `js/shade.js` draws Shade, both original characters, with one scene per page in `ART`; a new kind in `PAGES` needs a scene in each. `js/looks.js` lists what each one shows and says, and their styles are under `[data-theme=hero]` and `[data-theme=shade]`.
 - Sync: `js/merge.js` joins two copies by comparing both with the last one they shared, `js/sync.js` talks to the server, and `js/cloud.js` is the screen. The shared copy is always saved together with the planner. `tools/supabase.sql` sets up the table.
 - `js/config.js` holds the project address and publishable key, which are public by design. `npm run stamp` copies the address into the page's security policy. Never commit a secret key.
 - To add a block type: register it in `BLOCKS`, and list it in `js/state.js`.
 
 Never commit a backup file or real entries.
 
-Fonts: Fraunces, Inter and Bangers, under the SIL Open Font License (see `fonts/`).
+Fonts: Fraunces, Inter, Bangers and Klee, under the SIL Open Font License (see `fonts/`).

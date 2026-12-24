@@ -1,7 +1,7 @@
 // Draws any tab from its saved list of blocks, and holds the + and Edit tab screens.
 import { S } from './db.js';
-import { html, A, F, BLOCKS, PAGES, ui, ib, icon, col, show, close, ask, form, fields, commit, undoable, render, fmt, short, plural, values, wide, hero, $ } from './ui.js';
-import { banner } from './hero.js';
+import { html, A, F, BLOCKS, PAGES, ui, ib, icon, col, show, close, ask, form, fields, commit, undoable, render, fmt, short, plural, values, wide, $ } from './ui.js';
+import { theme } from './looks.js';
 import { TEMPLATES, ICONS, COLORS, GENERAL, SPECIAL, CAN_TODAY, block } from './state.js';
 import { today, addDays, uid } from './logic.js';
 
@@ -16,7 +16,7 @@ function pageView() {
     const p = ui.pages.at(-1); if (!p) return '';
     const v = PAGES[p.k](p.id); if (!v) { ui.pages.pop(); continue; } // deleted or finished: fall back to the page before
     const under = ui.pages.at(-2), name = (under && PAGES[under.k](under.id)?.title) || current().name;
-    return html`<div class="th">${hero() ? banner(p.k) : ''}<button class="back" data-a="back">${icon('l')}<span>${name}</span></button><div class="r"><h1>${v.title}</h1>${v.edit || ''}</div>${v.nav ? dayNav() : ''}</div><div style="display:contents;${col(v.color)}">${v.body}</div>`;
+    return html`<div class="th">${theme()?.banner(p.k) || ''}<button class="back" data-a="back">${icon('l')}<span>${name}</span></button><div class="r"><h1>${v.title}</h1>${v.edit || ''}</div>${v.nav ? dayNav() : ''}</div><div style="display:contents;${col(v.color)}">${v.body}</div>`;
   }
 }
 const dayNav = () => html`<div class="nav">${ib('l', 'Previous day', 'day', addDays(ui.sel, -1))}<b>${ui.sel === today() ? 'Today' : short(ui.sel)}</b>${ib('r', 'Next day', 'day', addDays(ui.sel, 1))}${ui.sel !== today() ? html`<button class="btn" data-a="day" data-x="${today()}">Today</button>` : ''}</div>`;
@@ -27,7 +27,7 @@ function heading(t) {
   const nav = t.id === 'calendar' ? '' : t.id === 'money' && t.blocks.some(b => b.type === 'expenses') ? '' : t.id === 'money'
     ? html`<div class="nav">${ib('l', 'Previous month', 'month', -1)}<b>${fmt(ui.month + '-01', { month: 'long', year: 'numeric' })}</b>${ib('r', 'Next month', 'month', 1)}</div>`
     : dayNav();
-  return html`<div class="th">${hero() ? banner(t.builtin ? t.id : `own${S.tabs.filter(x => !x.builtin).indexOf(t) % 4}`) : ''}<div class="r"><h1>${t.name}</h1>${edit}</div>${nav}</div>`;
+  return html`<div class="th">${theme()?.banner(t.builtin ? t.id : `own${S.tabs.filter(x => !x.builtin).indexOf(t) % 4}`) || ''}<div class="r"><h1>${t.name}</h1>${edit}</div>${nav}</div>`;
 }
 const tint = id => S.tabs.find(t => t.id === id).color; // a block keeps its home tab's colour on Today
 const TILES = ['area', 'grid', 'anytime'];

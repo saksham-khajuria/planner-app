@@ -1,6 +1,6 @@
 // The climb: one man, one boulder, one hill a day. The day's score is how far up it is, and each thing done leaves a stone on the path.
-import { html, col, hero, $ } from './ui.js';
-import { spark, cells, shout } from './hero.js';
+import { html, col, $ } from './ui.js';
+import { theme } from './looks.js';
 
 export const phaseOf = h => (h >= 5 && h < 8 ? 'dawn' : h >= 8 && h < 16 ? 'day' : h >= 16 && h < 20 ? 'dusk' : 'night');
 // The top of every sky is dark enough for white text.
@@ -37,7 +37,7 @@ export function scene(p, done, phase) {
 // Push the boulder from where it was last seen to where it is now.
 let last = 0, run = 0;
 export function roll() {
-  const s = $('#view .scene:not(.skyl)'); if (!s) return; const from = last, to = +s.dataset.to; last = to; cancelAnimationFrame(run);
+  const s = $('#view .scene:has(#rock)'); if (!s) return; const from = last, to = +s.dataset.to; last = to; cancelAnimationFrame(run);
   if (from === to || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
   const start = performance.now(), long = Math.min(1600, 700 + Math.abs(to - from) * 12), [man, rock, spin] = ['#man', '#rock', '#spin'].map(k => s.querySelector(k));
   const put = p => { const a = places(p); man.setAttribute('transform', a.man); rock.setAttribute('transform', a.rock); spin.setAttribute('transform', a.spin); };
@@ -45,13 +45,13 @@ export function roll() {
   s.classList.add('going'); put(from); run = requestAnimationFrame(step);
 }
 // The stone in the corner of a tile, and one day of the week: the higher the stone, the more was done.
-export const pebble = fresh => hero() ? spark(fresh) : html`<svg class="pebble ${fresh ? 'new' : ''}" viewBox="0 0 40 30" aria-hidden="true"><path d="M3 21q-1 -13 12 -17q15 -4 21 9q4 14 -13 15q-18 1 -20 -7z"/><path d="M11 12q4 -5 10 -4" fill="none" stroke="#fff" stroke-width="2.500" stroke-linecap="round" opacity=".45"/></svg>`;
-export const slope = p => { if (hero()) return cells(p); const t = Math.min(100, p || 0) / 100; return html`<svg class="slope" viewBox="0 0 28 20" aria-hidden="true"><path d="M2 18L26 9" stroke="currentColor" stroke-width="1.600" stroke-linecap="round" opacity=".4"/><circle cx="${(5 + 17 * t).toFixed(1)}" cy="${(12.4 - 6.4 * t).toFixed(1)}" r="4" class="${p ? 'up' : ''}"/></svg>`; };
+export const pebble = fresh => theme() ? theme().mark(fresh) : html`<svg class="pebble ${fresh ? 'new' : ''}" viewBox="0 0 40 30" aria-hidden="true"><path d="M3 21q-1 -13 12 -17q15 -4 21 9q4 14 -13 15q-18 1 -20 -7z"/><path d="M11 12q4 -5 10 -4" fill="none" stroke="#fff" stroke-width="2.500" stroke-linecap="round" opacity=".45"/></svg>`;
+export const slope = p => { if (theme()) return theme().week(p); const t = Math.min(100, p || 0) / 100; return html`<svg class="slope" viewBox="0 0 28 20" aria-hidden="true"><path d="M2 18L26 9" stroke="currentColor" stroke-width="1.600" stroke-linecap="round" opacity=".4"/><circle cx="${(5 + 17 * t).toFixed(1)}" cy="${(12.4 - 6.4 * t).toFixed(1)}" r="4" class="${p ? 'up' : ''}"/></svg>`; };
 
 // A few chips fly from the thing just ticked.
 export function chips(x, y) {
   if (matchMedia('(prefers-reduced-motion:reduce)').matches) return;
-  if (hero()) shout(x, y);
+  const l = theme(); if (l) l.cheer(x, y); if (l && !l.chips) return;
   ['coral', 'peach', 'plum', 'amber', 'rose', 'sand', 'coral', 'amber', 'plum', 'peach'].forEach((c, i, l) => {
     const n = document.createElement('i'), a = (i / l.length) * 6.28 + .3, far = 44 + (i % 3) * 20, dx = Math.cos(a) * far, dy = Math.sin(a) * far; n.className = 'chipfly'; n.style.cssText = `left:${x}px;top:${y}px;${col(c)}`; document.body.append(n);
     n.animate([{ transform: 'translate(-50%,-50%) scale(.3)', opacity: 1 }, { transform: `translate(${dx}px,${dy - 18}px) rotate(${a * 90}deg)`, opacity: 1, offset: .55 }, { transform: `translate(${dx * 1.2}px,${dy + 34}px) rotate(${a * 160}deg) scale(.7)`, opacity: 0 }], { duration: 850, easing: 'cubic-bezier(.2,.7,.3,1)' }).onfinish = () => n.remove();
