@@ -111,7 +111,7 @@ test('tracker counts against weekly, monthly and every-N-days targets', () => {
   eq(L.tally({ per: 'days', n: 10 }, d, '2026-12-21'), { n: 1, of: 1, span: 'in 10 days' }); eq(L.tally({ per: 'days', n: 2 }, d, '2026-12-28').of, 3);
 });
 test('done this day gathers ticks, activities, sessions and logs for that date only', () => {
-  const S = blank(), d = '2026-12-29', w = block('counter', 'Water'); S.tabs[3].blocks.push(w);
+  const S = blank(), d = '2026-12-29', w = block('counter', 'Water'); S.tabs[4].blocks.push(w);
   S.items.push(todo({ title: 'T', done: d }), todo({ done: '2026-12-30' }), { id: 'gym', kind: 'rhythm', title: 'Gym' }, { id: 'e', kind: 'event', title: 'E', date: d, done: d, time: '' }, { id: 'n', kind: 'note', text: 'N', date: d });
   S.days[d] = { schedule: [{ id: 's', title: 'B', time: '', done: true }, { id: 's2', title: 'C', time: '', done: false }] };
   S.entries.push({ id: '1', kind: 'did', itemId: 'gym', date: d, note: 'legs', mins: 45 }, { id: '2', kind: 'session', date: d, mins: 25, label: 'Work' }, { id: '3', kind: 'session', date: d, mins: 25, label: 'Work' }, { id: '4', kind: 'count', ref: w.id, date: d, n: 3 }, { id: '5', kind: 'expense', date: d, title: 'Lunch', cat: 'Food', amount: 12 });
@@ -121,22 +121,22 @@ test('done this day gathers ticks, activities, sessions and logs for that date o
 test('version 1 data upgrades without losing anything', () => {
   const old = JSON.parse(JSON.stringify(blank())); old.v = 1;
   const T = types => types.map(type => ({ id: type + '1', type, title: type === 'due' ? 'Due today' : 'x', today: false }));
-  old.tabs[0].blocks = T(['summary', 'week', 'cards', 'due', 'schedule', 'coming', 'notes']); old.tabs[3].blocks = old.tabs[3].blocks.slice(1);
+  old.tabs[2].blocks = T(['summary', 'week', 'cards', 'due', 'schedule', 'coming', 'notes']); old.tabs[4].blocks = old.tabs[4].blocks.slice(1);
   old.entries = [{ id: 'd', kind: 'did', date: '2026-12-28', ref: 'gym', note: 'legs', mins: 45 }];
-  old.items = [{ id: 'gym', kind: 'rhythm', title: 'Gym', per: 'week', n: 3, block: old.tabs[3].blocks[0].id, from: '2026-12-24' }];
-  const S = tidy(old); eq(S.v, 5); eq(S.entries[0].itemId, 'gym'); eq(L.didDates(S, 'gym'), ['2026-12-28']);
-  eq(S.tabs[0].blocks.map(b => b.type), ['summary', 'week', 'didrow', 'top3', 'schedule', 'due', 'cards', 'donelist', 'coming', 'grid', 'notes']);
-  eq([S.tabs[0].blocks[1].id, S.tabs[3].blocks[0].type, S.tabs[3].blocks.length], ['week1', 'grid', 5]); eq(tidy(S), S);
-  old.tabs[0].blocks = T(['notes', 'due', 'summary']); eq(tidy(old).tabs[0].blocks.slice(0, 3).map(b => b.type), ['notes', 'due', 'summary']);
+  old.items = [{ id: 'gym', kind: 'rhythm', title: 'Gym', per: 'week', n: 3, block: old.tabs[4].blocks[0].id, from: '2026-12-24' }];
+  const S = tidy(old); eq(S.v, 6); eq(S.entries[0].itemId, 'gym'); eq(L.didDates(S, 'gym'), ['2026-12-28']);
+  eq(S.tabs[2].blocks.map(b => b.type), ['summary', 'week', 'didrow', 'top3', 'schedule', 'due', 'cards', 'donelist', 'coming', 'grid', 'notes']);
+  eq([S.tabs[2].blocks[1].id, S.tabs[4].blocks[0].type, S.tabs[4].blocks.length], ['week1', 'grid', 5]); eq(tidy(S), S);
+  old.tabs[2].blocks = T(['notes', 'due', 'summary']); eq(tidy(old).tabs[2].blocks.slice(0, 3).map(b => b.type), ['notes', 'due', 'summary']);
 });
 test('version 2 days gain the checklist near the top, unless the order was customised', () => {
   const old = JSON.parse(JSON.stringify(blank())), T = types => types.map(type => ({ id: type + '1', type, title: type === 'didrow' ? 'I did this' : 'x', today: false })); old.v = 2;
   const was = ['summary', 'week', 'top3', 'schedule', 'due', 'didrow', 'cards', 'donelist', 'coming', 'grid', 'notes'];
-  old.tabs[0].blocks = T(was); let b = tidy(old).tabs[0].blocks; eq(b.slice(0, 4).map(x => x.type), ['summary', 'week', 'didrow', 'top3']); eq(b[2].title, 'Daily checklist'); eq(b.length, 11);
-  old.tabs[0].blocks = T(was.toReversed()); eq(tidy(old).tabs[0].blocks.map(x => x.type), was.toReversed());
+  old.tabs[2].blocks = T(was); let b = tidy(old).tabs[2].blocks; eq(b.slice(0, 4).map(x => x.type), ['summary', 'week', 'didrow', 'top3']); eq(b[2].title, 'Daily checklist'); eq(b.length, 11);
+  old.tabs[2].blocks = T(was.toReversed()); eq(tidy(old).tabs[2].blocks.map(x => x.type), was.toReversed());
 });
 test('a one-time to-do becomes a daily activity with a separate tick per date', () => {
-  const S = blank(), a = S.tabs[3].blocks[1].id;
+  const S = blank(), a = S.tabs[4].blocks[1].id;
   S.items.push({ ...todo({ id: 'g', title: 'Gym', done: '2026-12-23' }), block: a, due: '' }, { ...todo({ id: 'p', title: 'Passport' }), block: a, due: '2026-12-30' });
   eq(L.couldRepeat(S).map(x => x.id), ['g']); L.makeDaily(S, 'g', '2026-12-24');
   eq(L.didDates(S, 'g'), ['2026-12-23']); eq(L.couldRepeat(S), []); eq(tidy(S), S);
@@ -149,9 +149,9 @@ test('Pomodoros can be set by number for one day without touching another', () =
   L.setPomos(S, '2026-12-23', 0); eq([on('2026-12-23'), on('2026-12-22')], [0, 2]); eq(L.doneOn(S, '2026-12-22')[0].title, '2 Pomodoros'); eq(tidy(S), S);
 });
 test('version 3 Work tab gains the count and moves the timer to the end', () => {
-  const old = JSON.parse(JSON.stringify(blank())), w = old.tabs[1], T = l => l.map(type => ({ id: type + '1', type, title: 'x', today: false })); old.v = 3;
-  w.blocks = T(['next', 'top3', 'timer', 'projects']); eq(tidy(old).tabs[1].blocks.map(b => b.type), ['next', 'pomos', 'top3', 'projects', 'timer']);
-  w.blocks = T(['projects', 'top3']); eq(tidy(old).tabs[1].blocks.map(b => b.type), ['pomos', 'projects', 'top3']);
+  const old = JSON.parse(JSON.stringify(blank())), w = old.tabs[0], T = l => l.map(type => ({ id: type + '1', type, title: 'x', today: false })); old.v = 3;
+  w.blocks = T(['next', 'top3', 'timer', 'projects']); eq(tidy(old).tabs[0].blocks.map(b => b.type), ['next', 'pomos', 'top3', 'projects', 'timer']);
+  w.blocks = T(['projects', 'top3']); eq(tidy(old).tabs[0].blocks.map(b => b.type), ['pomos', 'projects', 'top3']);
 });
 test('expense categories: your own are kept, reused whatever the case, and safe with odd names', () => {
   const S = blank(), e = (id, date, amount, cat) => S.entries.push({ id, kind: 'expense', date, amount, cat, title: 'x' });
@@ -161,8 +161,14 @@ test('expense categories: your own are kept, reused whatever the case, and safe 
   for (const c of ['constructor', 'Amazon', '']) eq(typeof L.catColor(c), 'string'); eq(tidy(S), S);
 });
 test('version 4 Money becomes an expense log; bills stay only if there are any', () => {
-  const old = JSON.parse(JSON.stringify(blank())), m = old.tabs[4]; old.v = 4; old.money.months = { '2026-12': { income: 100, budget: 50 } };
+  const old = JSON.parse(JSON.stringify(blank())), m = old.tabs[3]; old.v = 4; old.money.months = { '2026-12': { income: 100, budget: 50 } };
   m.blocks = ['money', 'expenses', 'spending', 'bills'].map(type => ({ id: type + '1', type, title: type === 'spending' ? 'Where it went' : 'x', today: false }));
-  let S = tidy(old); eq(S.tabs[4].blocks.map(b => b.type), ['expenses', 'spending']); eq(S.tabs[4].blocks[1].title, 'By category'); eq(S.money.months, old.money.months);
-  old.items = [{ id: 'r', kind: 'bill', title: 'Rent', amount: 900, day: 1, from: '2026-12' }]; eq(tidy(old).tabs[4].blocks.map(b => b.type), ['expenses', 'spending', 'bills']);
+  let S = tidy(old); eq(S.tabs[3].blocks.map(b => b.type), ['expenses', 'spending']); eq(S.tabs[3].blocks[1].title, 'By category'); eq(S.money.months, old.money.months);
+  old.items = [{ id: 'r', kind: 'bill', title: 'Rent', amount: 900, day: 1, from: '2026-12' }]; eq(tidy(old).tabs[3].blocks.map(b => b.type), ['expenses', 'spending', 'bills']);
+});
+test('the bar runs Work, Calendar, Today, Money, Life, with added tabs after, and later moves are kept', () => {
+  const ids = S => S.tabs.map(t => t.id), bar = ['work', 'calendar', 'today', 'money', 'life']; eq(ids(blank()), bar);
+  const old = JSON.parse(JSON.stringify(blank())), by = Object.fromEntries(old.tabs.map(t => [t.id, t])); old.v = 5;
+  old.tabs = [by.today, { id: 'mine', name: 'Mine', icon: 'list', color: 'plum', builtin: false, blocks: [] }, by.work, by.calendar, by.life, by.money]; eq(ids(tidy(old)), [...bar, 'mine']);
+  old.v = 6; eq(ids(tidy(old))[1], 'mine');
 });

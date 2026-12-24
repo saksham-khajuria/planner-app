@@ -4,8 +4,8 @@ import { html, A, F, BLOCKS, ui, ib, icon, col, show, close, ask, form, fields, 
 import { TEMPLATES, ICONS, COLORS, GENERAL, SPECIAL, CAN_TODAY, block } from './state.js';
 import { today, addDays, uid } from './logic.js';
 
-export const current = () => S.tabs.find(t => t.id === ui.tab) || S.tabs[0];
-export const tabRow = () => html`${S.tabs.map(t => html`<button data-a="tab" data-x="${t.id}" ${t === current() ? html`aria-current="page"` : ''}>${icon(t.icon)}<span>${t.name}</span></button>`)}<button data-a="newTab">${icon('plus')}<span>New tab</span></button>`;
+export const current = () => S.tabs.find(t => t.id === ui.tab) || S.tabs.find(t => t.id === 'today');
+export const tabRow = () => html`${S.tabs.map(t => html`<button data-a="tab" data-x="${t.id}" ${t === current() ? html`aria-current="page"` : ''}>${icon(t.icon)}<span>${t.name}</span></button>`)}`;
 A.tab = id => { ui.tab = id; ui.enter = true; render(); scrollTo(0, 0); };
 // Open a tab at one of its blocks.
 A.openAt = x => { const [id, b] = x.split('|'); A.tab(id); const el = b && $(`[data-b="${CSS.escape(b)}"]`); if (el) scrollTo(0, el.getBoundingClientRect().top + scrollY - $('#head').offsetHeight - 8); };
