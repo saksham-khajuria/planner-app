@@ -12,7 +12,7 @@ const dates = (...l) => l.filter(d => d && d <= today());
 
 BLOCKS.anytime = { name: 'Anytime tasks', desc: 'A tile that opens the tasks without a date', render: (b, t) => {
   const n = free(t.id).length, m = later(t.id).length;
-  return tile(`anytime|${t.id}`, b.title, [n ? `${n} with no date` : 'None without a date', m && `${m} for later`].filter(Boolean).join(' · '));
+  return tile(`anytime|${t.id}`, b.title, [n ? `${n} waiting` : 'Empty', m && `${m} for later`].filter(Boolean).join(' · '), null, '', 'leaf', 'rose');
 } };
 const row = (all, late) => x => {
   const t = home(x), place = isTask(x) ? projectOf(S, x) : t?.blocks.find(b => b.id === x.block)?.title;
@@ -22,9 +22,9 @@ A.anyKind = k => { ui.anyKind = k; render(); };
 PAGES.anytime = id => {
   const t = S.tabs.find(k => k.id === id); if (!t) return;
   const all = id === 'today', l = free(id), m = later(id), kind = all ? ui.anyKind || 'life' : id, can = kind === 'work' || (kind === 'life' && adminOf());
-  return { title: t.blocks.find(b => b.type === 'anytime')?.title || 'Anytime tasks', color: t.color, body: html`${card({ id: 'free', title: 'No date' }, html`${l.length ? html`<ul>${l.map(row(all))}</ul><p class="mut sm" style="margin-top:8px">Tap Today to do one now, or the calendar to pick a day and time.</p>` : empty('Nothing here. Add things you want to do one day.')}
+  return { title: t.blocks.find(b => b.type === 'anytime')?.title || 'Anytime tasks', color: t.color, body: html`${card({ id: 'free', title: 'No date' }, html`${l.length ? html`<ul>${l.map(row(all))}</ul>` : empty('Nothing here. Add things you want to do one day.')}
     ${all ? html`<div class="seg" style="margin-top:12px" role="group" aria-label="Add to">${[['life', 'Life'], ['work', 'Work']].map(([k, n]) => html`<button data-a="anyKind" data-x="${k}" aria-pressed="${k === kind}">${n}</button>`)}</div>` : ''}${can ? addForm('anytime', kind, 'Add a task with no date') : ''}`, l.length ? html`<span class="mut sm num">${l.length}</span>` : '')}
-    ${m.length ? card({ id: 'later', title: 'Later' }, html`<p class="mut sm">These move to Due on their day.</p><ul>${m.map(row(all, true))}</ul>`, html`<span class="mut sm num">${m.length}</span>`) : ''}` };
+    ${m.length ? card({ id: 'later', title: 'Later' }, html`<ul>${m.map(row(all, true))}</ul>`, html`<span class="mut sm num">${m.length}</span>`) : ''}` };
 };
 F.anytime = (v, k) => { if (v.title) { newTodo({ title: v.title, ...(k === 'work' ? { project: '' } : { block: adminOf().id }) }); commit(); return true; } };
 

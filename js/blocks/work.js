@@ -24,7 +24,7 @@ BLOCKS.pomos = { name: 'Pomodoros', desc: 'How many you did, by tap or by number
 } };
 
 /* focus timer: a small button that opens the timer */
-const clock = s => { s = Math.ceil(s); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+export const clock = s => { s = Math.ceil(s); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
 let audio;
 const chime = () => { try { [523, 659, 784].forEach((f, i) => { const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * .2; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.15, t + .03); g.gain.exponentialRampToValueAtTime(.001, t + .7); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .8); }); } catch { /* sound is optional */ } };
 export function tick() {
@@ -112,13 +112,13 @@ const projects = () => S.items.filter(x => x.kind === 'project'), workColor = ()
 const simple = () => { const ids = new Set(projects().map(p => p.id)); return openTasks(S).filter(x => !ids.has(x.project)); };
 BLOCKS.tasks = { name: 'Tasks and projects', desc: 'Two tiles: every task, and every project', render: () => {
   const n = openTasks(S).length, p = projects().length;
-  return html`<div class="tiles">${tile('tasks|', 'Tasks', n ? `${n} open` : 'None open')}${tile('projects|', 'Projects', p ? `${p} open` : 'None yet')}</div>`;
+  return html`<div class="tiles">${tile('tasks|', 'Tasks', n ? `${n} open` : 'None open', null, '', 'list')}${tile('projects|', 'Projects', p ? `${p} open` : 'None yet', null, '', 'case', 'plum')}</div>`;
 } };
 // Hold a row to move the task to a project.
 const taskRow = (x, all) => html`<li class="row" data-hold="${x.id}">${check(false, 'finish', x.id, x.title)}<button class="t" data-a="page" data-x="task|${x.id}"><span class="tx">${x.title}</span>${all || steps(x).length || dayOf(x) ? html`<small>${[all && (projectOf(S, x) || 'No project'), (steps(x).length || dayOf(x)) && stepText(x).replace('No steps yet · ', '')].filter(Boolean).join(' · ')}</small>` : ''}</button>${icon('r')}</li>`;
 BLOCKS.projects = { name: 'Simple tasks', desc: 'Tasks that are not in a project', render: b => {
   const l = simple().sort(byTodo);
-  return card(b, html`${l.length ? html`<ul>${l.map(x => taskRow(x))}</ul>` : ''}${addForm('simple', b.id, 'Add a simple task')}${l.length ? html`<p class="mut sm" style="margin-top:8px">Hold a task to add it to a project.</p>` : ''}`, l.length ? html`<span class="mut sm num">${l.length}</span>` : '');
+  return card(b, html`${l.length ? html`<ul>${l.map(x => taskRow(x))}</ul>` : ''}${addForm('simple', b.id, 'Add a simple task')}`, l.length ? html`<span class="mut sm num">${l.length}</span>` : '');
 } };
 F.simple = v => { if (v.title) { newTodo({ title: v.title, project: '' }); commit(); return true; } };
 A.hold = id => {
@@ -132,7 +132,7 @@ A.hold = id => {
 };
 PAGES.tasks = () => {
   const l = openTasks(S).sort(byTodo);
-  return { title: 'Tasks', color: workColor(), body: html`<section class="card">${l.length ? html`<ul>${l.map(x => taskRow(x, true))}</ul><p class="mut sm" style="margin-top:8px">Tap a task for its steps. Hold it to move it to a project.</p>` : empty('No open tasks. Tap + to add one.')}</section>` };
+  return { title: 'Tasks', color: workColor(), body: html`<section class="card">${l.length ? html`<ul>${l.map(x => taskRow(x, true))}</ul>` : empty('No open tasks. Tap + to add one.')}</section>` };
 };
 PAGES.projects = () => {
   const ps = projects();

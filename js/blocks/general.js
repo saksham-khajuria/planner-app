@@ -41,7 +41,8 @@ const firstNotes = () => S.tabs.flatMap(t => t.blocks).find(b => b.type === 'not
 A.newNote = block => form('New note', [{ name: 'text', label: 'Note', type: 'area', required: true }], v => { if (!v.text) return false; add({ kind: 'note', block, text: v.text, date: today() }); commit(); });
 A.editNote = id => { const n = item(id); edit('Edit note', [{ name: 'text', label: 'Note', type: 'area', value: n.text, required: true }], v => { if (!v.text) return false; n.text = v.text; commit(); }, remove(n, 'Note deleted')); };
 A.moreNotes = id => { ui['n' + id] = !ui['n' + id]; render(); };
-BLOCKS.notes = { name: 'Notes', desc: 'Free text', render: b => {
+BLOCKS.notes = { name: 'Notes', desc: 'Free text', render: (b, t) => {
   const l = S.items.filter(x => x.kind === 'note' && (x.block === b.id || (!x.block && firstNotes() === b.id))).reverse(), all = ui['n' + b.id];
+  if (!l.length && t.id === 'today') return ''; // + adds a note
   return card(b, html`${l.length ? html`<ul>${(all ? l : l.slice(0, 5)).map(n => html`<li class="row"><button class="t" data-a="editNote" data-x="${n.id}"><span class="note">${n.text}</span><small>${md(n.date)}</small></button></li>`)}</ul>` : empty('No notes yet. Tap + Note to add one.')}${l.length > 5 ? html`<button class="btn" data-a="moreNotes" data-x="${b.id}">${all ? 'Show fewer' : `Show all ${l.length}`}</button>` : ''}`, html`<button class="btn" data-a="newNote" data-x="${b.id}">${icon('plus')}Note</button>`);
 } };

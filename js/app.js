@@ -5,21 +5,22 @@ import { tabRow, tabView, current, C } from './tabs.js';
 import { backupDue, saveSettings } from './more.js';
 import './blocks/todo.js'; import './blocks/rhythm.js'; import './blocks/trackers.js'; import './blocks/general.js';
 import { tick, again } from './blocks/work.js';
-import './blocks/pins.js'; import './blocks/anytime.js'; import './blocks/day.js'; import './blocks/money.js';
+import { chips, roll } from './climb.js';
+import './blocks/pins.js'; import './blocks/anytime.js'; import './blocks/now.js'; import './blocks/day.js'; import './blocks/money.js';
 
 const keyOf = i => `${i.form?.dataset.f}|${i.form?.dataset.x}|${i.name}`;
 onRender(() => {
   const head = $('#head'), view = $('#view'), nav = $('#tabs'), x = nav.scrollLeft, el = document.activeElement;
   // Keep half-typed text and the cursor when something else on the page changes.
   const typed = new Map([...view.querySelectorAll('form input')].filter(i => i.value).map(i => [keyOf(i), i.value])), focus = view.contains(el) && (el.form ? { form: keyOf(el) } : el.dataset?.a ? { a: el.dataset.a, x: el.dataset.x } : null);
-  head.innerHTML = html`<div class="top"><b>Planner</b><button class="btn" data-a="logger">${icon('pen')}Log</button>${ib('menu', 'Menu', 'menu')}</div>${ui.update ? html`<div class="notice upd" role="status"><span>A new version is ready.</span><button class="btn" data-a="update">Update</button></div>` : ''}`;
+  head.innerHTML = html`<div class="top"><b>Planner</b>${ib('pen', 'Log', 'logger')}${ib('menu', 'Menu', 'menu')}</div>${ui.update ? html`<div class="notice upd" role="status"><span>A new version is ready.</span><button class="btn" data-a="update">Update</button></div>` : ''}`;
   nav.innerHTML = tabRow();
   $('#fab').innerHTML = html`<button data-a="${{ money: 'newExpense', work: 'newTask' }[ui.tab] || 'quick'}" aria-label="${{ money: 'New expense', work: 'New task' }[ui.tab] || 'Quick add'}">${icon('plus')}</button>`;
   view.className = ui.enter ? `enter ${ui.slide || ''}` : ''; ui.slide = '';
   view.innerHTML = html`${backupDue() ? html`<div class="notice"><span>It is time to back up your planner.</span><button class="btn" data-a="backup">Back up</button>${ib('x', 'Remind me tomorrow', 'snooze')}</div>` : ''}${tabView()}`;
   for (const i of view.querySelectorAll('form input')) { const k = keyOf(i); if (typed.has(k)) i.value = typed.get(k); if (focus?.form === k) i.focus({ preventScroll: true }); }
   if (focus?.a) [...view.querySelectorAll(`[data-a="${focus.a}"]`)].find(b => b.dataset.x === focus.x)?.focus({ preventScroll: true });
-  nav.scrollLeft = x;
+  nav.scrollLeft = x; roll();
   if (ui.enter) nav.querySelector('[aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   ui.enter = false; document.title = `${current().name} · Planner`;
 });
@@ -60,7 +61,9 @@ document.addEventListener('touchend', e => {
 
 document.addEventListener('click', e => {
   if (e.target.id === 'dlg') { const r = e.target.getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) close(); return; }
-  const el = e.target.closest('[data-a]'); if (el && !el.disabled) A[el.dataset.a]?.(el.dataset.x ?? '', el);
+  const el = e.target.closest('[data-a]'); if (!el || el.disabled) return;
+  if ((el.matches('[data-push]') && el.getAttribute('aria-pressed') !== 'true') || el.matches('[role=checkbox][aria-checked=false]')) { const r = el.getBoundingClientRect(); chips(e.clientX || r.left + r.width / 2, e.clientY || r.top + r.height / 2); }
+  A[el.dataset.a]?.(el.dataset.x ?? '', el);
 });
 document.addEventListener('submit', e => { e.preventDefault(); const f = e.target; if (F[f.dataset.f]?.(values(f), f.dataset.x) === true) { // saved: empty the box, keep the keyboard up
   const i = [...document.querySelectorAll('#view form')].find(n => n.dataset.f === f.dataset.f && n.dataset.x === f.dataset.x)?.querySelector('input'); if (i) { i.value = ''; i.focus({ preventScroll: true }); } } });

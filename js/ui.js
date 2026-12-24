@@ -18,8 +18,16 @@ const PATHS = {
   star: 'M12 4l2.500 5.200 5.500.7-4 3.900 1 5.600-5-2.800-5 2.800 1-5.600-4-3.900 5.500-.7z', drop: 'M12 4c4 5 6 7.500 6 10.500a6 6 0 01-12 0C6 11.500 8 9 12 4z', book: 'M5 5h6a1 1 0 011 1v14a1 1 0 00-1-1H5zM19 5h-6a1 1 0 00-1 1v14a1 1 0 011-1h6z',
   leaf: 'M5 19C5 10 10 5 19 5c0 9-5 14-14 14zM5 19l7-7', target: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 9a3 3 0 100 6 3 3 0 000-6z', music: 'M9 18V6l10-2v12M9 18a2.500 2.500 0 11-5 0 2.500 2.500 0 015 0zM19 16a2.500 2.500 0 11-5 0 2.500 2.500 0 015 0z',
   plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', l: 'M15 6l-6 6 6 6', r: 'M9 6l6 6-6 6', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', x: 'M6 6l12 12M18 6L6 18', edit: 'M5 19l1-4L16 5l3 3L9 18z', check: 'M5 12.500l4.500 4.500L19 7.500', menu: 'M4 7h16M4 12h16M4 17h16', pen: 'M4 20h16M6 15l9-9 3 3-9 9H6z',
+  play: 'M8 5.500v13l10.500-6.500z', swap: 'M4 9h14l-4-4M20 15H6l4 4', gym: 'M3 12h18M6 7v10M18 7v10M3.500 9.500v5M20.500 9.500v5', run: 'M14 4.500a1.500 1.500 0 103 0 1.500 1.500 0 00-3 0M7 9l4-2 4 2-3 5 3 2v5M12 14l-2 3-5 1M15 10l2 2h3', game: 'M8 8h8a5 5 0 015 5c0 5-3 6-5 3H8c-2 3-5 2-5-3a5 5 0 015-5zM8 11v3M6.500 12.500h3M15.500 11.500h.01M17.500 13.500h.01',
+  cook: 'M5 10h14v6a4 4 0 01-4 4H9a4 4 0 01-4-4zM3 10h18M9 4v3M12 3v4M15 4v3', clean: 'M12 3v9M7 12h10l2 8H5zM10 16v4M14 16v4', brush: 'M14 4l6 6-8 7-5-5zM7 12c-3 1-2 5-4 7 4 1 8 0 9-2', film: 'M4 5h16v14H4zM10 9l5 3-5 3z', call: 'M6 4h3l2 5-2 1.500a10 10 0 004.500 4.500L15 13l5 2v3a2 2 0 01-2 2A14 14 0 014 6a2 2 0 012-2z', moon: 'M19 14.500A8 8 0 019.500 5a8 8 0 109.500 9.500z', bag: 'M5 8h14l-1 12H6zM9 8a3 3 0 016 0',
 };
 export const icon = n => html`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[n] || PATHS.list}"/></svg>`;
+// A picture that fits an activity's name, so it can be found without reading.
+const LOOKS = [[/gym|\blift|weights?|workout|strength|push|pull|legs/, 'gym'], [/\brun|walk|jog|cardio|steps|football|cricket|swim|cycl|sport|fitness/, 'run'], [/ps\s?\d|xbox|gam(e|ing)|play|fun/, 'game'], [/read|book|study|learn|course|journal/, 'book'], [/cook|meal|food|dinner|lunch|breakfast|\beat/, 'cook'], [/clean|laundry|dish|chore|vacuum|tidy|trash|wash/, 'clean'], [/draw|paint|design|\bart\b|creativ|sketch|photo|craft/, 'brush'], [/movie|film|show|\btv\b|video|youtube|watch|edit/, 'film'], [/call|phone|family|friend|mom|dad/, 'call'], [/sleep|\bnap|\brest\b|\bbed/, 'moon'], [/shop|grocer|errand/, 'bag'], [/music|guitar|piano|sing/, 'music'], [/water|drink|shower|skin/, 'drop'], [/meditat|yoga|breath|stretch|therapy|garden/, 'leaf'], [/write|writing|email|admin|paper|\bform/, 'pen'], [/money|bill|bank|budget|tax/, 'coin']];
+export const lookFor = (...names) => { for (const n of names) { const hit = LOOKS.find(([k]) => k.test(String(n).toLowerCase())); if (hit) return hit[1]; } return 'star'; };
+// Each area of life keeps its own colour everywhere.
+const HUES = ['coral', 'plum', 'slate', 'rose', 'sage', 'peach', 'amber', 'sand'];
+export const areaColor = id => { const i = S.tabs.flatMap(t => t.blocks).filter(b => ['area', 'rhythm'].includes(b.type)).findIndex(b => b.id === id); return i < 0 ? 'sage' : HUES[i % HUES.length]; };
 export const col = c => `--c:${COLORS[c] || COLORS.amber}`;
 export const ib = (n, label, a, x = '', off = false) => html`<button class="ib" type="button" data-a="${a}" data-x="${x}" aria-label="${label}" ${off ? html`disabled` : ''}>${icon(n)}</button>`;
 export const check = (on, a, x, label) => html`<button class="ck" type="button" role="checkbox" aria-checked="${!!on}" data-a="${a}" data-x="${x}" aria-label="${label}">${icon('check')}</button>`;
@@ -36,7 +44,7 @@ export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 export const ui = { tab: 'today', sel: today(), span: 'month', at: today(), cat: '', get month() { return this.at.slice(0, 7); }, calMonth: today().slice(0, 7), calView: 'month', enter: true, grid: '', type: 'task', list: '', pages: [] };
 // A tile opens a page inside the tab: x is 'kind|id'.
-export const tile = (x, title, sub, p = null, over = '') => html`<button class="card tile" data-a="page" data-x="${x}">${over ? html`<span class="lab">${over}</span>` : ''}<b>${title}</b><small>${sub}</small>${p === null ? '' : html`<span class="bar" aria-hidden="true"><i style="width:${Math.round(p * 100)}%"></i></span>`}</button>`;
+export const tile = (x, title, sub, p = null, over = '', ic = '', c = '') => html`<button class="card tile" data-a="page" data-x="${x}" ${c ? html`style="${col(c)}"` : ''}>${ic ? html`<span class="ico">${icon(ic)}</span>` : ''}${over ? html`<span class="lab">${over}</span>` : ''}<b>${title}</b><small>${sub}</small>${p === null ? '' : html`<span class="bar" aria-hidden="true"><i style="width:${Math.round(p * 100)}%"></i></span>`}</button>`;
 export const PAGES = {};              // page kind -> id => { title, body, edit, nav }, or nothing if it is gone
 export const A = {}, F = {};          // actions for taps, and for submitted forms
 export const BLOCKS = {};             // block type -> { name, desc, render, stat }

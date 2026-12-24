@@ -1,5 +1,5 @@
 import { S } from '../db.js';
-import { html, A, F, BLOCKS, PAGES, card, check, tile, plural, ib, icon, empty, addForm, commit, undoable, since, form, edit, item, add, ui, md, short, close, render as redraw } from '../ui.js';
+import { lookFor, areaColor, html, A, F, BLOCKS, PAGES, card, check, tile, plural, ib, icon, empty, addForm, commit, undoable, since, form, edit, item, add, ui, md, short, close, render as redraw } from '../ui.js';
 import { bars } from '../charts.js';
 import { today, didDates, nextDue, rhythmText, weekOf, perWeek, tally, weekStart, daysBetween, pct, uid, makeActivity, hm, timeOn } from '../logic.js';
 import { todoList, actDay, newTodo, timeFields, readTime } from './todo.js';
@@ -19,7 +19,7 @@ function toggle(id, d) {
   const e = { id: uid(), kind: 'did', itemId: id, date: d, note: '', mins: 0 };
   undoable(`${name}${on}: done`, () => { S.entries.push(e); }, since(d), ['Add time or note', () => A.didNote(e.id)]);
 }
-A.did = id => toggle(id, actDay());
+A.did = id => { ui.justDid = id; toggle(id, actDay()); };
 A.didNote = id => { const e = S.entries.find(x => x.id === id); if (!e) return; edit(`${item(e.itemId).title}, ${short(e.date)}`, [{ name: 'note', label: 'What did you do?', value: e.note }, ...timeFields(e.mins)], v => { e.note = v.note; e.mins = readTime(v); commit(e.date); }); };
 const per = [['any', 'No target, just track it'], ['day', 'Every day'], ['week', 'times a week'], ['month', 'times a month'], ['days', 'days apart']];
 const rhythmFields = r => [{ name: 'title', label: 'Activity', value: r?.title, required: true }, { name: 'per', label: 'Target', type: 'select', value: !r ? 'any' : r.per === 'days' && r.n === 1 ? 'day' : r.per, options: per }, { name: 'n', label: 'How many', type: 'number', min: 1, max: 365, value: r?.n ?? 3, required: true }];
@@ -53,12 +53,12 @@ BLOCKS.rhythm = { name: 'Rhythm', desc: 'Things you repeat, like 3 times a week'
 /* an area, such as Fitness: a tile on the tab, and a page with its trackers and to-dos */
 BLOCKS.area = { name: 'Area', desc: 'A tile that opens activities and to-dos', render: b => {
   const rs = inBlock(b), week = weekOf(ui.sel), n = r => new Set(did(r.id).map(e => e.date).filter(d => week.includes(d))).size, l = rs.filter(n), time = timeOn(S, new Set(rs.map(r => r.id)), week), open = S.items.filter(x => x.kind === 'todo' && x.block === b.id && !x.done).length;
-  return tile(`area|${b.id}`, b.title, l.length ? `${l.map(r => `${r.title} ${time.has(r.id) ? hm(time.get(r.id)) : `${n(r)}×`}`).join(', ')} this week` : rs.length ? 'Nothing yet this week' : open ? `${plural(open, 'to-do')} open` : 'Tap to add something');
+  return tile(`area|${b.id}`, b.title, l.length ? `${l.map(r => `${r.title} ${time.has(r.id) ? hm(time.get(r.id)) : `${n(r)}×`}`).join(', ')} this week` : rs.length ? 'Nothing yet this week' : open ? `${plural(open, 'to-do')} open` : 'Nothing here yet', null, '', lookFor(b.title, ...rs.map(r => r.title)), areaColor(b.id));
 } };
 PAGES.area = id => {
   const t = S.tabs.find(k => k.blocks.some(b => b.id === id)), b = t?.blocks.find(k => k.id === id); if (!b) return;
   const rs = inBlock(b), todos = S.items.filter(x => x.kind === 'todo' && x.block === id), last = logs(rs).map(e => e.date).filter(d => d <= today()).sort().at(-1), ago = last ? daysBetween(last, today()) : 0, once = !!ui['once' + id], st = stats(b, rs);
-  return { title: b.title, color: t.color, nav: true, body: html`${BLOCKS.grid.rows({ id, title: 'Tracker' }, rs, last ? `Last active ${ago === 0 ? 'today' : ago === 1 ? 'yesterday' : `${ago} days ago`}` : '')}
+  return { title: b.title, color: areaColor(id), nav: true, body: html`${BLOCKS.grid.rows({ id, title: 'Tracker' }, rs, last ? `Last active ${ago === 0 ? 'today' : ago === 1 ? 'yesterday' : `${ago} days ago`}` : '')}
     ${todos.length ? html`<section class="card"><h2>To-dos</h2>${todoList(todos, id)}</section>` : ''}
     <section class="card"><h2>Add to ${b.title}</h2><div class="seg" style="margin-top:12px" role="group" aria-label="What to add">${[['daily', 'Activity'], ['once', 'One-time to-do']].map(([k, n]) => html`<button data-a="areaKind" data-x="${id}|${k}" aria-pressed="${(k === 'once') === once}">${n}</button>`)}</div>${addForm('area', id, once ? 'Something to do once' : 'Something you do often')}</section>
     ${st ? html`<section class="card">${st}</section>` : ''}` };

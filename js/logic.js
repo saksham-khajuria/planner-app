@@ -194,6 +194,30 @@ export function saveScore(S, date, now) {
 // Recording something on an earlier day can change what was due after it, so those days are scored again.
 export const scoredSince = (S, date, now) => [date, ...Object.keys(S.days).filter(d => d > date && d <= now && S.days[d].score)];
 
+/* ---------- one thing at a time ---------- */
+// What could be done now, best first: something at this time, the current task, what is due, what is pinned, then anything without a date.
+export function nextUp(S, now, at) {
+  const out = [], seen = new Set(), min = t => +t.slice(0, 2) * 60 + +t.slice(3), near = t => t && min(t) - min(at) <= 30 && min(at) - min(t) <= 60;
+  const put = (kind, item, why) => { if (item && !item.done && !seen.has(item.id)) { seen.add(item.id); out.push({ kind, id: item.id, item, why }); } };
+  const todo = (x, why) => put(isTask(x) ? 'task' : 'todo', x, why), open = S.items.filter(x => x.kind === 'todo' && !x.done).sort(byTodo);
+  const due = S.tabs.flatMap(t => tabItems(S, t, now, now)).filter(i => !i.on), dated = due.filter(i => i.kind === 'todo').map(i => S.items.find(x => x.id === i.x)).sort(byTodo);
+  // A time later today is not for now, so it waits its turn at the end.
+  const wait = x => x.at && dayOf(x) === now && min(x.at) - min(at) > 30;
+  for (const s of scheduleFor(S, now, now)) if (near(s.time)) put('slot', s, 'soon');
+  for (const e of eventsOn(S, now)) if (near(e.time)) put('event', e, 'soon');
+  for (const x of dated) if (dayOf(x) === now && near(x.at)) todo(x, 'soon');
+  const f = open.find(x => x.id === S.focus && isTask(x)); if (f) todo(f, 'focus');
+  for (const x of dated) if (dayOf(x) && !wait(x)) todo(x, x.due && x.due < now ? 'late' : 'due');
+  for (const i of due) if (i.kind === 'rhythm') put('habit', S.items.find(x => x.id === i.x), 'habit');
+  for (const x of open.filter(k => k.pin && !(dayOf(k) > now) && !wait(k)).sort((a, b) => a.pin - b.pin)) todo(x, 'pin');
+  for (const x of open) if (!dayOf(x)) todo(x, 'any');
+  for (const x of dated) if (wait(x)) todo(x, 'due');
+  return out;
+}
+// The things done on a day that leave a stone on the path. Spending and notes are records, not something done.
+export const CARRIED = ['work', 'todo', 'event', 'slot', 'did', 'session', 'count', 'rate', 'track'];
+export const carried = (S, date) => doneOn(S, date).filter(x => CARRIED.includes(x.kind)).map(x => ({ ...x, id: x.id || x.kind }));
+
 /* ---------- history ---------- */
 // Everything finished or logged on a date, whichever screen it came from.
 export function doneOn(S, date) {

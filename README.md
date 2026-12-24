@@ -23,6 +23,7 @@ npm run stamp                 # run before every push: updates the offline file 
 - Work is project > task > steps. A step stores the date it was done, so each day's share of a task is worked out from the steps. Finishing a project's last task removes the project; finished tasks keep its name.
 - Weeks run Sunday to Saturday. An activity with no target is never due and only adds to a day.
 - Tiles open pages: register one in `PAGES` and link to it with `tile('kind|id', ...)`.
+- `js/climb.js` draws Today's hill: the day score is how far up the boulder is. `nextUp` in `js/logic.js` picks the one thing shown under Right now.
 - To add a block type: register it in `BLOCKS`, and list it in `js/state.js`.
 
 Never commit a backup file or real entries.

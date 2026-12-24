@@ -41,7 +41,7 @@ BLOCKS.pins = { name: 'Pinned', desc: 'The few things you want in front of you',
     return html`<div class="sec"><span class="lab">${b.title}</span><button class="btn" data-a="pins" data-x="work">Change</button></div><div class="tiles mini">${l.map(x => tile(`task|${x.id}`, x.title, sub(x)))}${l.length < 2 ? slot('Pin one more') : ''}</div>`;
   }
   const off = ui.sel > today();
-  return card(b, l.length ? html`<ul>${l.map(x => { const act = x.kind === 'rhythm', on = act && didDates(S, x.id).includes(ui.sel); return html`<li class="row ${on ? 'done' : ''}">${act && off ? html`<span class="ck" style="opacity:.35"></span>` : check(on, act ? 'did' : 'todo', x.id, x.title)}<button class="t" data-a="${act ? 'page' : 'editTodo'}" data-x="${act ? `area|${x.block}` : x.id}"><span class="tx">${x.title}</span><small>${sub(x)}</small></button>${ib('x', `Unpin ${x.title}`, 'unpin', x.id)}</li>`; })}</ul>` : empty('Pin up to 3 things you want to do.'),
+  return card(b, l.length ? html`<ul>${l.map(x => { const act = x.kind === 'rhythm', on = act && didDates(S, x.id).includes(ui.sel); return html`<li class="row ${on ? 'done' : ''}">${act && off ? html`<span class="ck" style="opacity:.35"></span>` : check(on, act ? 'did' : 'todo', x.id, x.title)}<button class="t" data-a="${act ? 'page' : 'editTodo'}" data-x="${act ? `area|${x.block}` : x.id}"><span class="tx">${x.title}</span><small>${sub(x)}</small></button>${ib('x', `Unpin ${x.title}`, 'unpin', x.id)}</li>`; })}</ul>` : '',
     html`<button class="btn" data-a="pins" data-x="life">${l.length ? 'Change' : html`${icon('plus')}Pin`}</button>`);
 } };
 
@@ -51,6 +51,6 @@ const noteRow = clamp => n => html`<li class="row"><button class="t" data-a="edi
 const plus = html`<button class="btn" data-a="newNote" data-x="">${icon('plus')}Note</button>`;
 BLOCKS.latest = { name: 'Latest notes', desc: 'Your three newest notes', render: b => {
   const l = notes();
-  return card(b, html`${l.length ? html`<ul>${l.slice(0, 3).map(noteRow(true))}</ul>` : empty('No notes yet. Tap + Note, or log one.')}${l.length > 3 ? html`<button class="btn" data-a="page" data-x="notes|">See all ${l.length}</button>` : ''}`, plus);
+  return card(b, html`${l.length ? html`<ul>${l.slice(0, 3).map(noteRow(true))}</ul>` : ''}${l.length > 3 ? html`<button class="btn" data-a="page" data-x="notes|">See all ${l.length}</button>` : ''}`, plus);
 } };
 PAGES.notes = () => { const l = notes(); return { title: 'Notes', color: S.tabs.find(t => t.id === 'life').color, body: html`<section class="card"><div class="ch"><span class="mut sm">Newest first</span>${plus}</div>${l.length ? html`<ul>${l.map(noteRow())}</ul>` : empty('No notes yet.')}</section>` }; };
