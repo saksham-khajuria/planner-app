@@ -3,7 +3,7 @@ import { S } from '../db.js';
 import { lookFor, areaColor, html, $, A, F, BLOCKS, PAGES, tile, card, check, icon, ib, empty, commit, undoable, form, edit, show, close, values, fields, item, add, ui, col, fmt, time, md, cash, render, toast, plural } from '../ui.js';
 import { bar, weekHead } from '../charts.js';
 import { scene, pebble, slope, phaseOf } from '../climb.js';
-import { today, addDays, weekOf, weekStart, monthOf, addMonths, monthDays, pct, dayGroups, scoreOf, tabItems, scheduleFor, eventsOn, onDay, doneOn, tally, markers, didDates, rhythmText, pomosOn, isTask, openTasks, projectOf, progress, workOn, workText, todoOn, byTodo, hm, timeOn, dayOf, carried, uid } from '../logic.js';
+import { today, addDays, weekOf, weekStart, monthOf, addMonths, monthDays, pct, dayGroups, scoreOf, tabItems, scheduleFor, eventsOn, onDay, doneOn, tally, markers, didDates, rhythmText, pomosOn, isTask, openTasks, projectOf, progress, workOn, workText, todoOn, byTodo, hm, timeOn, dayOf, carried, doneIn, spanRange, spanMove, daysBetween, uid } from '../logic.js';
 import { newTodo } from './todo.js';
 import { showing } from './now.js';
 import { eventRow, newEvent, newEventItem } from './general.js';
@@ -91,7 +91,7 @@ const upcoming = (from, to = '9') => S.items.filter(x => x.kind === 'event' && x
 const evColor = e => onDay(S, e.date).find(x => x.id === e.id)?.color;
 BLOCKS.coming = { name: 'Coming up', desc: 'The next few events, shown only on today', render: b => { if (ui.sel !== today()) return ''; const l = upcoming(addDays(today(), 1)).slice(0, 5); return l.length ? card(b, html`<ul>${l.map(e => eventRow(e, evColor(e)))}</ul>`) : ''; } };
 
-/* tracker: one row per activity, one dot per day, read straight from the records */
+/* an area's week: one row per activity, one dot per day, read straight from the records */
 A.gridWeek = n => { ui.grid = addDays(ui.grid || weekStart(ui.sel), 7 * n); render(); };
 // With `line` it is an area's own tracker, and each row can be ticked for the selected day.
 const gridCard = (b, l, line) => {
@@ -99,11 +99,30 @@ const gridCard = (b, l, line) => {
   return card(b, html`${line ? html`<p class="mut sm">${line}</p>` : ''}${l.length ? html`<div class="grid"><div class="gd">${weekHead()}</div>${l.map(r => { const dates = didDates(S, r.id), on = new Set(dates), t = tally(r, dates, mon), e = on.has(ui.sel) && S.entries.find(x => x.kind === 'did' && x.itemId === r.id && x.date === ui.sel); return html`<div class="gn">${!tick ? '' : future() ? html`<span class="ck" style="opacity:.35"></span>` : check(on.has(ui.sel), 'did', r.id, r.title)}<button class="t" data-a="editRhythm" data-x="${r.id}">${r.title}${r.per === 'any' ? '' : html`<small>${rhythmText(r)}</small>`}${spent.has(r.id) ? html`<small>${hm(spent.get(r.id))} ${mon === weekStart(today()) ? 'this week' : 'that week'}</small>` : ''}</button><span class="num mut sm">${t.of ? `${t.n}/${t.of}` : `${t.n}×`}${t.span ? ` ${t.span}` : ''}</span>${tick && e ? ib('pen', `Note for ${r.title}`, 'didNote', e.id) : ''}</div><div class="gd">${days.map(d => html`<button class="gdot ${d === today() ? 'now' : ''}" data-a="openDay" data-x="${d}" data-on="${on.has(d) ? 1 : 0}" aria-label="${r.title}, ${fmt(d, { weekday: 'long', month: 'short', day: 'numeric' })}, ${on.has(d) ? 'done' : 'not done'}. Open day"></button>`)}</div>`; })}</div>` : empty(tick ? 'No activities yet. Add one below.' : 'No activities yet. Open an area in Life to add one.')}`,
     html`<div class="nav">${ib('l', 'Earlier week', 'gridWeek', -1)}<b class="sm">${md(days[0])} – ${md(days[6])}</b>${ib('r', 'Later week', 'gridWeek', 1, mon >= weekStart(today()))}</div>`);
 };
-BLOCKS.grid = { name: 'Tracker', desc: 'A tile that opens every activity, day by day', rows: gridCard, render: b => {
-  const w = weekOf(ui.sel), n = S.entries.filter(e => e.kind === 'did' && w.includes(e.date) && item(e.itemId)).length;
-  return tile(`grid|${b.id}`, b.title, n ? `${plural(n, 'activity').replace('activitys', 'activities')} this week` : 'Day by day', null, '', 'cal', 'slate');
+/* the tracker: a list of what was done, with how many times. It opens on now, whatever day is selected. */
+const span = () => ui.trk || 'week', trkRange = () => spanRange(span(), ui.trkAt || today());
+A.trkSpan = v => { ui.trk = v; ui.trkAt = ''; ui.trkAll = ''; render(); };
+A.trkMove = n => { ui.trkAt = spanMove(span(), ui.trkAt || today(), +n, today()); ui.trkAll = ''; render(); };
+A.trkMore = id => { ui.trkAll = ui.trkAll === id ? '' : id; render(); };
+BLOCKS.grid = { name: 'Tracker', desc: 'A tile that opens everything you did, with counts', rows: gridCard, render: b => {
+  const r = spanRange('week', today()), n = doneIn(S, r.from, r.to).total;
+  return tile(`grid|${b.id}`, b.title, n ? `${plural(n, 'thing')} this week` : 'Nothing yet this week', null, '', 'cal', 'slate');
 } };
-PAGES.grid = id => { const b = S.tabs.flatMap(t => t.blocks).find(k => k.id === id); return b && { title: b.title, color: S.tabs.find(t => t.id === 'life').color, body: gridCard({ id, title: 'By week' }, rhythms()) }; };
+const FEW = 8, blockName = id => S.tabs.flatMap(t => t.blocks).find(b => b.id === id)?.title || '';
+const trkRow = (r, g, top) => {
+  const c = r.block ? areaColor(r.block) : g.color, day = r.last === today() ? 'today' : r.last === addDays(today(), -1) ? 'yesterday' : md(r.last), x = r.kind === 'work' && item(r.id);
+  const sub = [x ? projectOf(S, x) : blockName(r.block), r.many ? `last ${day}` : x && !r.finished ? `${Math.round(r.part * 100)}% done` : day].filter(Boolean).join(' · ').replace(/^./, k => k.toUpperCase());
+  const go = r.kind === 'did' ? ['page', `area|${r.block}`] : x ? ['page', `task|${r.id}`] : ['openDay', r.last], look = { session: 'target', slot: 'cal', event: 'cal', work: 'case' }[r.kind] || lookFor(r.title, blockName(r.block));
+  return html`<li style="${col(c)}"><button class="trk" data-a="${go[0]}" data-x="${go[1]}"><span class="ico">${icon(look)}</span><span class="t"><b>${r.title}</b><small>${sub}</small>${r.many ? html`<span class="bar" aria-hidden="true"><i style="width:${Math.max(6, pct(r.n, top))}%"></i></span>` : ''}</span>${r.many ? html`<span class="cnt1 num"><b>${r.n}×</b>${r.mins ? html`<small>${hm(r.mins)}</small>` : ''}</span>` : x && !r.finished ? '' : html`<span class="tickd">${icon('check')}</span>`}</button></li>`;
+};
+PAGES.grid = id => {
+  const b = S.tabs.flatMap(t => t.blocks).find(k => k.id === id); if (!b) return;
+  const { from, to } = trkRange(), d = doneIn(S, from, to), here = today() >= from && today() <= to, len = here ? daysBetween(from, today()) + 1 : daysBetween(from, to) + 1;
+  return { title: b.title, color: 'slate', body: html`<section class="card"><div class="seg" role="group" aria-label="Show">${['week', 'month'].map(v => html`<button data-a="trkSpan" data-x="${v}" aria-pressed="${span() === v}">${v === 'week' ? 'Week' : 'Month'}</button>`)}</div>
+    <div class="pick1">${ib('l', `Previous ${span()}`, 'trkMove', -1)}<b>${here ? `This ${span()}` : span() === 'month' ? fmt(from, { month: 'long', year: 'numeric' }) : `${md(from)} – ${md(to)}`}</b>${ib('r', `Next ${span()}`, 'trkMove', 1, here)}</div>
+    <div class="trks"><div><b class="big num">${d.total}</b><small>${d.total === 1 ? 'thing done' : 'things done'}</small></div><div><b class="big num">${d.days}<i>/${len}</i></b><small>active days</small></div>${d.mins ? html`<div><b class="big num">${hm(d.mins)}</b><small>logged</small></div>` : ''}</div></section>
+    ${d.groups.length ? d.groups.map(g => { const open = ui.trkAll === g.id, top = Math.max(...g.rows.filter(r => r.many).map(r => r.n), 1); return card({ id: g.id, title: g.name }, html`<ul>${(open ? g.rows : g.rows.slice(0, FEW)).map(r => trkRow(r, g, top))}</ul>${g.rows.length > FEW ? html`<button class="btn" data-a="trkMore" data-x="${g.id}">${open ? 'Show fewer' : `Show ${g.rows.length - FEW} more`}</button>` : ''}`); }) : html`<section class="card">${empty(here ? 'Nothing yet. The first thing you finish shows up here.' : 'Nothing recorded then.')}</section>`}` };
+};
 
 /* quick add: title and Add are enough; everything else is optional */
 const TYPES = [['task', 'Task'], ['todo', 'To-do'], ['event', 'Event'], ['block', 'Block'], ['note', 'Note']];

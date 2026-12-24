@@ -8,7 +8,7 @@ export const current = () => S.tabs.find(t => t.id === ui.tab) || S.tabs.find(t 
 export const tabRow = () => html`${S.tabs.map(t => html`<button data-a="tab" data-x="${t.id}" ${t === current() ? html`aria-current="page"` : ''}>${icon(t.icon)}<span>${t.name}</span></button>`)}`;
 A.tab = id => { ui.tab = id; ui.pages = []; ui.enter = true; render(); scrollTo(0, 0); };
 // Pages open on top of a tab, remember where you were, and go back one step at a time.
-A.page = x => { const [k, id] = x.split('|'); close(); ui.pages.push({ k, id, y: scrollY }); ui.grid = ''; ui.enter = true; render(); scrollTo(0, 0); };
+A.page = x => { const [k, id] = x.split('|'); close(); ui.pages.push({ k, id, y: scrollY }); ui.grid = ''; if (k === 'grid') ui.trkAt = ui.trkAll = ''; ui.enter = true; render(); scrollTo(0, 0); };
 A.back = () => { const p = ui.pages.pop(); ui.enter = true; render(); scrollTo(0, p?.y || 0); };
 function pageView() {
   for (;;) {

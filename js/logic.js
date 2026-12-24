@@ -234,6 +234,35 @@ export function doneOn(S, date) {
   for (const x of S.items) if (x.kind === 'note' && x.date === date) out.push({ kind: 'note', id: x.id, title: x.text, sub: 'Note' });
   return out;
 }
+// Everything done from one date to another, one row per thing with how many times, grouped by tab. Work and Life both count.
+export function doneIn(S, from, to) {
+  const rows = new Map(), tabOf = id => S.tabs.find(t => t.blocks.some(b => b.id === id)), item = new Map(S.items.map(x => [x.id, x]));
+  const put = (tab, kind, id, title, date, o = {}) => {
+    const key = `${tab}|${o.once ? sameKey(title) : id}`, r = rows.get(key) || { tab, kind, id, title, n: 0, mins: 0, last: '', dates: new Set(), ...o };
+    r.n += o.add ?? 1; r.mins += o.time || 0; r.dates.add(date); if (date >= r.last) { r.last = date; r.id = id; } rows.set(key, r);
+  };
+  const within = d => !!d && d >= from && d <= to, life = tabOf(S.items.find(x => x.kind === 'rhythm')?.block)?.id || 'life';
+  for (const x of S.items) {
+    if (isTask(x)) { // a task is one thing, however many days its steps took
+      const days = [...(x.subs || []).map(s => s.done), x.done].filter(within).sort(); if (!days.length) continue;
+      put('work', 'work', x.id, x.title, days.at(-1), { finished: within(x.done), part: progress(x), block: '' }); for (const d of days) rows.get(`work|${x.id}`).dates.add(d);
+    } else if (x.kind === 'todo' && within(x.done)) put(tabOf(x.block)?.id || life, 'todo', x.id, x.title, x.done, { once: true, block: x.block });
+    else if (x.kind === 'event' && within(x.done)) put(tabOf(x.block)?.id || (x.cat === 'work' ? 'work' : life), 'event', x.id, x.title, x.done, { once: true });
+  }
+  for (const [d, v] of Object.entries(S.days)) if (within(d)) for (const s of v.schedule || []) if (s.done) put('plans', 'slot', s.id, s.title, d, { once: true });
+  for (const e of S.entries) if (within(e.date)) {
+    if (e.kind === 'did' && item.has(e.itemId)) { const x = item.get(e.itemId); put(tabOf(x.block)?.id || life, 'did', x.id, x.title, e.date, { time: e.mins, block: x.block }); }
+    else if (e.kind === 'session') put('work', 'session', 'session', 'Pomodoros', e.date, { time: e.mins });
+    else if (['count', 'track'].includes(e.kind) && tabOf(e.ref)) put(tabOf(e.ref).id, e.kind, e.ref, S.tabs.flatMap(t => t.blocks).find(b => b.id === e.ref).title, e.date, e.kind === 'count' ? { add: e.n } : {});
+  }
+  // Things with a number first, the most often done at the top; then the ones done once, newest first.
+  const many = r => ['did', 'session', 'count', 'track'].includes(r.kind) || r.n > 1, all = [...rows.values()].map(r => ({ ...r, many: many(r) }));
+  all.sort((a, b) => b.many - a.many || (a.many ? b.n - a.n || b.mins - a.mins : 0) || b.last.localeCompare(a.last) || a.title.localeCompare(b.title));
+  const groups = [...S.tabs.map(t => [t.id, t.name, t.color]), ['plans', 'Time blocks', 'slate']].map(([id, name, color]) => ({ id, name, color, rows: all.filter(r => r.tab === id) })).filter(g => g.rows.length);
+  // Pomodoros and counters are amounts, not things, so they stay out of the total, as does a task still in progress.
+  return { groups, total: all.filter(r => !['session', 'count'].includes(r.kind) && r.finished !== false).reduce((a, r) => a + r.n, 0), mins: all.filter(r => r.kind === 'did').reduce((a, r) => a + r.mins, 0), days: new Set(all.flatMap(r => [...r.dates])).size };
+}
+const sameKey = s => s.toLowerCase().replace(/\s+/g, ' ').trim();
 // How often a rhythm was done against its target, for the week starting on `mon`.
 export function tally(r, dates, mon) {
   const end = addDays(mon, 6), within = from => dates.filter(d => d >= from && d <= end).length;

@@ -168,6 +168,11 @@ select.fi{padding-right:34px;background-image:url("data:image/svg+xml,%3Csvg xml
 .pebble.new{animation:rollin .7s cubic-bezier(.2,.8,.3,1.2)}@keyframes rollin{from{transform:translate(-70px,26px) rotate(-260deg)}}
 .act.add1{background:none;box-shadow:none;border:1.5px dashed var(--line);align-items:center;justify-content:center;gap:4px;color:var(--mut)}
 
+/* Tracker */
+.trk{display:flex;align-items:center;gap:12px;width:100%;min-height:58px;padding:7px 0}.trk .t{flex:1;min-width:0;display:grid;gap:1px}.trk .t b{font-weight:500;overflow-wrap:anywhere;line-height:1.3}.trk small{font-size:12.5px;color:var(--mut)}.trk .bar{height:5px;margin-top:5px;display:block}
+.cnt1{text-align:right;min-width:48px}.cnt1 b{display:block;font:400 23px/1.1 var(--serif)}li+li>.trk{border-top:1px solid var(--line)}
+.trks{display:flex;gap:10px;justify-content:space-between}.trks b{display:block;font-size:30px;white-space:nowrap}.trks i{font-style:normal;font-size:.55em;color:var(--mut)}.trks small{color:var(--mut);font-size:12.5px}
+
 /* Dark: deep plum rather than black, warm white rather than white. Closer layers are lighter, and thin lit edges replace shadows. */
 [data-theme=dark]{
   color-scheme:dark;--bg:#150C28;--card:#231639;--soft:#33234F;--line:rgba(222,200,255,.12);--ink:#F6EEF8;--mut:#B8A8CB;--track:#3A2A57;
@@ -187,7 +192,7 @@ select.fi{padding-right:34px;background-image:url("data:image/svg+xml,%3Csvg xml
 @supports (color:oklch(from red l c h)){
   [data-theme=dark] :is(.tile:not(.slot),.act:not(.add1)){background:linear-gradient(160deg,oklch(from var(--c) .42 .072 h),oklch(from var(--c) .31 .06 h))}
   [data-theme=dark] .act[aria-pressed=true]{background:linear-gradient(160deg,oklch(from var(--c) .6 .115 h),oklch(from var(--c) .46 .1 h))}
-  [data-theme=dark] :is(.tile,.act) .ico{background:oklch(from var(--c) .56 .09 h / .8)}[data-theme=dark] .act[aria-pressed=true] .ico{background:oklch(from var(--c) .86 .09 h)}
+  [data-theme=dark] :is(.tile,.act,.trk) .ico{background:oklch(from var(--c) .56 .09 h / .8)}[data-theme=dark] .act[aria-pressed=true] .ico{background:oklch(from var(--c) .86 .09 h)}
   [data-theme=dark] .pebble{fill:oklch(from var(--c) .6 .1 h)}[data-theme=dark] .act[aria-pressed=true] .pebble{fill:oklch(from var(--c) .86 .09 h)}
   [data-theme=dark] :is(.tile,.act) small{color:#DDD0EA}[data-theme=dark] .act[aria-pressed=true] small{color:#fff}
   [data-theme=dark] .nowc{background:linear-gradient(135deg,oklch(.45 .11 345),oklch(.36 .11 305) 55%,oklch(.28 .085 295))}[data-theme=dark] .nowc :is(.mut,.lab){color:#DDD0EA}
