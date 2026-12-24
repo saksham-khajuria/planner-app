@@ -3,9 +3,9 @@ import { html, col, fmt } from './ui.js';
 import { today, monthDays, weekStart, toDate } from './logic.js';
 
 export const bar = (p, label = 'Progress') => html`<div class="bar" role="img" aria-label="${label}: ${p}%"><i style="width:${Math.min(100, p)}%"></i></div>`;
-export function bars(data, label, max = 0) {
+export function bars(data, label, max = 0, high = 88) {
   const top = Math.max(1, max, ...data.map(d => d.n));
-  return html`<div class="bars" role="img" aria-label="${label}: ${data.map(d => `${d.label} ${d.n}`).join(', ')}">${data.map(d => html`<div class="${d.on ? 'on' : ''}"><b>${d.n || ''}</b><i style="height:${Math.round((d.n / top) * 88)}px"></i><span>${d.label}</span></div>`)}</div>`;
+  return html`<div class="bars" style="height:${high + 44}px" role="img" aria-label="${label}: ${data.map(d => `${d.label} ${d.text ?? d.n}`).join(', ')}">${data.map(d => html`<div class="${d.on ? 'on' : ''}"><b>${d.n ? d.text ?? d.n : ''}</b><i style="height:${Math.round((d.n / top) * high)}px"></i><span>${d.label}</span></div>`)}</div>`;
 }
 export function ring(p, body, w = 8, cls = '') {
   const r = 100 - w, c = 2 * Math.PI * r;

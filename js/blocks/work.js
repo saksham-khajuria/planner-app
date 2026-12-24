@@ -1,8 +1,8 @@
 import { S } from '../db.js';
 import { html, A, F, $, BLOCKS, PAGES, card, check, tile, ib, icon, empty, addForm, commit, undoable, form, edit, item, add, ui, md, col, fmt, short, show, plural } from '../ui.js';
 import { bar, bars, ring } from '../charts.js';
-import { today, topFor, pct, byTodo, lastDays, timerLeft, settleTimer, pomosOn, setPomos, weekOf, isTask, openTasks, projectOf, progress, projectProgress, madeOn, workOn, workText, share, finishTask, reopenTask, pruneProject, uid } from '../logic.js';
-import { newTodo, actDay, dueText } from './todo.js';
+import { today, topFor, pct, byTodo, lastDays, timerLeft, settleTimer, pomosOn, setPomos, weekOf, isTask, openTasks, projectOf, progress, projectProgress, madeOn, workOn, workText, share, finishTask, reopenTask, pruneProject, uid, dayOf } from '../logic.js';
+import { newTodo, actDay, whenText } from './todo.js';
 
 BLOCKS.next = { name: 'Next step', desc: 'One line for tomorrow-you', render: b => card(b, html`${S.next ? html`<p class="note" style="font-size:17px">${S.next.text}</p><p class="mut sm">Saved ${S.next.date === today() ? 'today' : md(S.next.date)}</p>` : html`<p class="mut">Before you stop for the day, write the next small step.</p>`}${addForm('next', b.id, S.next ? 'Replace with a new next step' : 'Next: …')}`) };
 F.next = v => { if (v.title) { S.next = { text: v.title, date: today() }; commit(); return true; } };
@@ -59,15 +59,15 @@ BLOCKS.timer = { name: 'Focus timer', desc: 'A small button that opens a 15 to 6
 const task = id => S.items.find(x => x.id === id && isTask(x));
 const now = () => { const x = task(S.focus); return x && !x.done ? x : null; };
 const steps = x => x.subs || [];
-const stepText = x => [steps(x).length ? `${steps(x).filter(s => s.done).length} of ${plural(steps(x).length, 'step')}` : 'No steps yet', x.due ? `${x.due < today() ? 'overdue, ' : 'due '}${dueText(x.due)}` : ''].filter(Boolean).join(' · ');
+const stepText = x => [steps(x).length ? `${steps(x).filter(s => s.done).length} of ${plural(steps(x).length, 'step')}` : 'No steps yet', whenText(x)].filter(Boolean).join(' · ');
 const taskTile = x => tile(`task|${x.id}`, x.title, stepText(x), progress(x), x.id === S.focus ? 'Working on' : '');
 const dates = (...l) => l.filter(d => d && d <= today());
 
 A.finish = id => {
   const x = task(id), d = actDay(), name = projectOf(S, x), last = x.project && openTasks(S, x.project).length === 1;
-  undoable(`${x.title}: finished${last ? `. ${name} is complete` : ''}`, () => finishTask(S, x, d), dates(d, x.due));
+  undoable(`${x.title}: finished${last ? `. ${name} is complete` : ''}`, () => finishTask(S, x, d), dates(d, dayOf(x)));
 };
-A.reopen = id => { const x = task(id), d = x.done; undoable(`${x.title}: open again`, () => reopenTask(S, x), dates(d, x.due)); };
+A.reopen = id => { const x = task(id), d = x.done; undoable(`${x.title}: open again`, () => reopenTask(S, x), dates(d, dayOf(x))); };
 A.focusOn = id => { close(); undoable(`Working on ${task(id).title}`, () => { S.focus = id; }); };
 A.step = x => { const [id, k] = x.split('|'), s = steps(task(id)).find(i => i.id === k), d = actDay(), was = s.done; undoable(`${s.title}: ${was ? 'not done' : 'done'}`, () => { s.done = was ? '' : d; }, dates(d, was)); };
 A.editStep = x => { const [id, k] = x.split('|'), t = task(id), s = steps(t).find(i => i.id === k); edit('Edit step', [{ name: 'title', label: 'Step', value: s.title, required: true }], v => { if (!v.title) return false; s.title = v.title; commit(); }, { del: () => undoable('Step deleted', () => { t.subs = t.subs.filter(i => i !== s); }, dates(s.done)) }); };
@@ -115,7 +115,7 @@ BLOCKS.tasks = { name: 'Tasks and projects', desc: 'Two tiles: every task, and e
   return html`<div class="tiles">${tile('tasks|', 'Tasks', n ? `${n} open` : 'None open')}${tile('projects|', 'Projects', p ? `${p} open` : 'None yet')}</div>`;
 } };
 // Hold a row to move the task to a project.
-const taskRow = (x, all) => html`<li class="row" data-hold="${x.id}">${check(false, 'finish', x.id, x.title)}<button class="t" data-a="page" data-x="task|${x.id}"><span class="tx">${x.title}</span>${all || steps(x).length || x.due ? html`<small>${[all && (projectOf(S, x) || 'No project'), (steps(x).length || x.due) && stepText(x).replace('No steps yet · ', '')].filter(Boolean).join(' · ')}</small>` : ''}</button>${icon('r')}</li>`;
+const taskRow = (x, all) => html`<li class="row" data-hold="${x.id}">${check(false, 'finish', x.id, x.title)}<button class="t" data-a="page" data-x="task|${x.id}"><span class="tx">${x.title}</span>${all || steps(x).length || dayOf(x) ? html`<small>${[all && (projectOf(S, x) || 'No project'), (steps(x).length || dayOf(x)) && stepText(x).replace('No steps yet · ', '')].filter(Boolean).join(' · ')}</small>` : ''}</button>${icon('r')}</li>`;
 BLOCKS.projects = { name: 'Simple tasks', desc: 'Tasks that are not in a project', render: b => {
   const l = simple().sort(byTodo);
   return card(b, html`${l.length ? html`<ul>${l.map(x => taskRow(x))}</ul>` : ''}${addForm('simple', b.id, 'Add a simple task')}${l.length ? html`<p class="mut sm" style="margin-top:8px">Hold a task to add it to a project.</p>` : ''}`, l.length ? html`<span class="mut sm num">${l.length}</span>` : '');
@@ -146,7 +146,7 @@ PAGES.project = id => {
 };
 PAGES.task = id => {
   const x = task(id); if (!x) return;
-  return { title: x.title, color: S.tabs.find(t => t.id === 'work').color, nav: !x.done, edit: x.done ? '' : ib('edit', `Edit ${x.title}`, 'editTodo', id), body: html`<section class="card cur">${projectOf(S, x) ? html`<p class="crumb"><i class="dot"></i>${projectOf(S, x)}</p>` : ''}${x.note ? html`<p class="note" style="margin-bottom:12px">${x.note}</p>` : ''}${taskBody(x)}</section>${x.done || x.id === S.focus ? '' : html`<button class="btn" style="justify-self:center" data-a="focusOn" data-x="${id}">${icon('target')}Work on this now</button>`}${x.done || projectOf(S, x) ? '' : html`<button class="btn" style="justify-self:center" data-a="hold" data-x="${id}">${icon('plus')}Add to a project</button>`}` };
+  return { title: x.title, color: S.tabs.find(t => t.id === 'work').color, nav: !x.done, edit: x.done ? '' : ib('edit', `Edit ${x.title}`, 'editTodo', id), body: html`<section class="card cur">${projectOf(S, x) ? html`<p class="crumb"><i class="dot"></i>${projectOf(S, x)}</p>` : ''}${x.note ? html`<p class="note" style="margin-bottom:12px">${x.note}</p>` : ''}${taskBody(x)}</section>${x.done ? '' : html`<button class="btn" style="justify-self:center" data-a="plan" data-x="${id}">${icon('cal')}${dayOf(x) ? 'Change the day' : 'Pick a day'}</button>`}${x.done || x.id === S.focus ? '' : html`<button class="btn" style="justify-self:center" data-a="focusOn" data-x="${id}">${icon('target')}Work on this now</button>`}${x.done || projectOf(S, x) ? '' : html`<button class="btn" style="justify-self:center" data-a="hold" data-x="${id}">${icon('plus')}Add to a project</button>`}` };
 };
 
 /* work log: how much of a task each day moved */

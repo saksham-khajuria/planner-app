@@ -2,16 +2,15 @@
 import { S } from '../db.js';
 import { html, A, F, $, BLOCKS, PAGES, card, check, tile, icon, ib, empty, addForm, commit, show, item, ui, md } from '../ui.js';
 import { today, weekOf, didDates, isTask, projectOf, byTodo, timeOn, hm } from '../logic.js';
-import { newTodo, dueText } from './todo.js';
+import { newTodo, whenText, adminOf } from './todo.js';
 
 const MAX = { work: 2, life: 3 }, kindOf = t => (t.id === 'work' ? 'work' : 'life');
 const areaName = x => S.tabs.flatMap(t => t.blocks).find(b => b.id === x.block)?.title || '';
 const pool = k => S.items.filter(x => (k === 'work' ? isTask(x) && !x.done && x.id !== S.focus : x.kind === 'rhythm' || (x.kind === 'todo' && !isTask(x) && !x.done)));
 const pinned = k => pool(k).filter(x => x.pin).sort((a, b) => a.pin - b.pin).slice(0, MAX[k]);
-const due = x => (x.due ? `${x.due < today() ? 'overdue, ' : 'due '}${dueText(x.due)}` : '');
 function about(x) {
-  if (isTask(x)) return [projectOf(S, x) || 'No project', due(x)];
-  if (x.kind === 'todo') return [areaName(x), x.mins && `${hm(x.mins)} planned`, due(x)];
+  if (isTask(x)) return [projectOf(S, x) || 'No project', whenText(x)];
+  if (x.kind === 'todo') return [areaName(x), x.mins && `${hm(x.mins)} planned`, whenText(x)];
   const time = timeOn(S, new Set([x.id]), weekOf(ui.sel)).get(x.id); return [areaName(x), time && `${hm(time)} this week`];
 }
 const sub = x => about(x).filter(Boolean).join(' · ');
@@ -30,7 +29,7 @@ A.unpin = id => { delete item(id).pin; commit(); };
 // A new to-do goes to Admin, like one from the logger without an area.
 F.pinNew = (v, k) => {
   if (!v.title || pinned(k).length >= MAX[k]) return;
-  const areas = S.tabs.find(t => t.id === 'life').blocks.filter(b => ['area', 'todo'].includes(b.type)), to = areas.find(b => /^admin$/i.test(b.title)) || areas[0]; if (k === 'life' && !to) return;
+  const to = adminOf(); if (k === 'life' && !to) return;
   newTodo({ title: v.title, pin: Date.now(), ...(k === 'work' ? { project: '' } : { block: to.id }) }); commit(); A.pins(k);
 };
 

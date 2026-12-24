@@ -72,7 +72,7 @@ const list = `- [x] Work - Report for Alex - Time: Dec 22, 2026 at 11:00 AM
 - [ ] Life - Gym? - Time: Dec 20, 2026 at 3:00 PM
 - [ ] Work - No date`;
 const todos = S => S.items.filter(i => i.kind === 'todo').map(i => [i.title, i.due, i.done]);
-const want = [['Report for Alex', '2026-12-22', '2026-12-22'], ['Fixing', '2026-12-19', '2026-12-19'], ['Pack and check bag', '2026-12-24', ''], ['Cook', '2026-12-28', ''], ['Gym', '2026-12-20', ''], ['No date', now, '']];
+const want = [['Report for Alex', '2026-12-22', '2026-12-22'], ['Fixing', '2026-12-19', '2026-12-19'], ['Pack and check bag', '2026-12-24', ''], ['Cook', '2026-12-28', ''], ['Gym', '2026-12-20', ''], ['No date', '', '']];
 test('a pasted checklist goes to the right day, with Time winning over a timestamp', () => {
   const S = setup(), r = runLog(list, S, now); eq(r.results.filter(x => !x.ok), []); eq(todos(r.state), want);
   const u = structuredClone(r.state); revert(u, diff(S, r.state)); eq(todos(u), []);
@@ -98,13 +98,13 @@ test('projects, steps, events, money and new activities work as checklist lines'
   const e = r.state.entries; eq(e.filter(x => x.kind === 'session').length, 5); eq(e.find(x => x.kind === 'expense').amount, 14); eq(e.find(x => x.kind === 'did').itemId, it.find(i => i.title === 'Swim').id);
 });
 test('the example in the AI instructions is accepted by the logger', () => {
-  const S = setup(), t = instructions(S, now), ex = t.slice(t.lastIndexOf('You:\n') + 5, t.lastIndexOf('MY NAMES')).trim(), r = runLog(ex, S, now); eq(r.results.map(x => x.ok), Array(7).fill(true)); eq(r.state.items.find(i => i.title === 'Gym' && i.kind === 'todo')?.mins, 60);
+  const S = setup(), t = instructions(S, now), ex = t.slice(t.lastIndexOf('You:\n') + 5, t.lastIndexOf('MY NAMES')).trim(), r = runLog(ex, S, now); eq(r.results.map(x => x.ok), Array(9).fill(true)); const g = t => r.state.items.find(i => i.title === t && i.kind === 'todo'); eq([g('Gym').mins, g('Gym').plan, g('Sort out savings').due, g('Sort out savings').plan], [60, '2026-12-24', '', undefined]);
 });
 
-test('an unlabelled date on an open item is its deadline, and Time is the day it goes on the list', () => {
+test('an unlabelled date on an open item is its deadline, and it is listed on that day', () => {
   const S = setup(), a = runLog('- [ ] Life - Pack bag - 12/24/26, 6:48 PM - Time: Dec 19, 2026 at 4:00 PM', S, now).state, x = a.items.find(i => i.title === 'Pack bag');
   eq([x.from, x.due, x.done], ['2026-12-19', '2026-12-24', '']);
-  const day = n => `2026-12-${n}`; eq([18, 19, 20, 23, 24, 25].map(n => todoOn(x, day(n), now)), [false, true, true, true, true, false]); eq([19, 23, 24].map(n => todoDue(x, day(n), now)), [false, false, true]);
+  const day = n => `2026-12-${n}`; eq([18, 19, 20, 23, 24, 25].map(n => todoOn(x, day(n), now)), [false, false, false, false, true, false]); eq([19, 23, 24].map(n => todoDue(x, day(n), now)), [false, false, true]);
   eq([24, 27].map(n => todoOn(x, day(n), day(27))), [true, true]); // late: still there until done
   for (const l of ['- [ ] Life - Pack bag - Due: Dec 24, 2026 - Time: Dec 19, 2026', 'Life - Pack bag Due: Dec 24, 2026 Time: Dec 19, 2026 at 4:00 PM', '[ ] Life - Pack bag - Time: Dec 19, 2026 - by Dec 24']) { const y = runLog(l, S, now).state.items.find(i => i.title === 'Pack bag'); eq([y?.from, y?.due], [x.from, x.due], l); }
   const only = runLog('- [ ] Work - App > Login - Due: Jan 10, 2027', S, now).state.items.find(i => i.title === 'Login'); eq([only.from, only.due], [now, '2027-01-10']);
@@ -146,4 +146,29 @@ test('a planned activity keeps its hours until it is done', () => {
   eq(tidy(structuredClone(S)).items.find(i => i.kind === 'todo').mins, 180); eq(run(S, '- [ ] Life - PS5 - 2 hours - Time: Dec 24, 2026').items.filter(i => i.kind === 'todo').map(i => i.mins), [120]);
   const next = t => { const r = runLog(t, S, '2026-12-24').state; return [r.items.filter(i => i.kind === 'todo').length, r.entries.at(-1).mins, r.entries.at(-1).date]; }; eq(next('- [x] Life - PS5 - 2 hours'), [0, 120, '2026-12-24']); eq(next('- [x] Life - PS5'), [0, 180, '2026-12-24']);
   eq(run(setup(), '- [ ] Life - Call Sam - 20 min').items.find(i => i.title === 'Call Sam').note, '20 min');
+});
+
+test('a line without a date makes a task without a date, and Plan gives it a day and time', () => {
+  const day = (S, t) => { const x = S.items.find(i => i.kind === 'todo' && i.title === t); return [x.due, x.plan, x.at]; };
+  const a = run(setup(), '- [ ] Life - Paint the fence', '- [ ] Work - App > Tidy docs', '- [ ] Life - Gym - 1 hour', '- [ ] Work - Plan: team offsite'); for (const t of ['Paint the fence', 'Tidy docs', 'Gym', 'Plan: team offsite']) eq(day(a, t), ['', undefined, undefined], t);
+  assert.match(runLog('- [ ] Life - Call Sam', setup(), now).results[0].msg, /no date/); eq(runLog('- [ ] Life - Call Sam', setup(), now).dates, []);
+  eq(run(a, '- [ ] Life - Paint the fence').items, a.items); // pasting it again changes nothing
+  const b = run(a, '- [ ] Life - Paint the fence - Plan: Dec 26, 2026 at 3:00 PM'); eq(day(b, 'Paint the fence'), ['', '2026-12-26', '15:00']); eq(b.items.length, a.items.length);
+  assert.match(runLog('- [ ] Life - Paint the fence - Plan: Dec 26, 2026 at 3:00 PM', a, now).results[0].msg, /^Planned: .*planned for Dec 26 at 3:00 PM/);
+  eq(run(b, '- [ ] Life - Paint the fence - Plan: Dec 26, 2026 at 3:00 PM').items, b.items);
+  eq(day(run(setup(), '- [ ] Life - Pack - Due: Dec 28, 2026 - Plan: Dec 24, 2026'), 'Pack'), ['2026-12-28', '2026-12-24', undefined]);
+  eq(day(run(setup(), '- [ ] Life - Pack - Time: today'), 'Pack')[0], now);
+  eq(run(b, '- [x] Life - Paint the fence').items.find(i => i.title === 'Paint the fence').done, now);
+  eq(run(a, '- [x] Life - Gym - 30 min').items.some(i => i.kind === 'todo' && i.title === 'Gym'), false); // doing it clears the open one
+});
+test('doing an activity today leaves a plan for a later day alone', () => {
+  const S = run(setup(), '- [ ] Life - Gym - 6 hours - Due: Dec 27, 2026', '- [x] Life - Gym'); eq(S.items.filter(i => i.kind === 'todo').length, 1); eq(mins(S), [0]);
+});
+
+test('expenses read in either order, with a date, a known or a new category', () => {
+  const got = l => { const r = runLog(l, setup(), now), e = r.state.entries[0]; return e ? [e.amount, e.cat, e.title, e.date] : r.results[0].msg; };
+  eq(got('- [x] Money - 27 - Food - Pizza - Time: Dec 22, 2026'), [27, 'Food', 'Pizza', '2026-12-22']); eq(got('- [x] Money - Pizza - $27 - Food - yesterday'), [27, 'Food', 'Pizza', '2026-12-22']); eq(got('- [x] Money - Pizza - Food - 27 dollars'), [27, 'Food', 'Pizza', now]);
+  eq(got('- [x] Money - 35 - Home office - Lamp from Amazon'), [35, 'Home office', 'Lamp from Amazon', now]); eq(got('- [x] Money - Lamp - 35 - Home office'), [35, 'Home office', 'Lamp', now]); eq(got('- [x] Money - Food - 9 - Bagel'), [9, 'Food', 'Bagel', now]);
+  eq(got('- [x] Money - $1,450.00 - bills and rent - Rent'), [1450, 'Bills & rent', 'Rent', now]); eq(got('- [x] Money - 27 - Pizza'), [27, 'Other', 'Pizza', now]); eq(got('- [x] Money - 64.2 - groceries'), [64.2, 'Groceries', 'Groceries', now]);
+  assert.match(got('- [ ] Money - 50 - Wants - Shoes'), /already spent/); assert.match(got('- [x] Money - Food - Pizza'), /amount/);
 });

@@ -23,13 +23,13 @@ const dayNav = () => html`<div class="nav">${ib('l', 'Previous day', 'day', addD
 function heading(t) {
   const edit = ib('edit', `Edit ${t.name} tab`, 'editTab', t.id);
   if (t.id === 'today') return '';
-  const nav = t.id === 'calendar' ? '' : t.id === 'money'
+  const nav = t.id === 'calendar' ? '' : t.id === 'money' && t.blocks.some(b => b.type === 'expenses') ? '' : t.id === 'money'
     ? html`<div class="nav">${ib('l', 'Previous month', 'month', -1)}<b>${fmt(ui.month + '-01', { month: 'long', year: 'numeric' })}</b>${ib('r', 'Next month', 'month', 1)}</div>`
     : dayNav();
   return html`<div class="th"><div class="r"><h1>${t.name}</h1>${edit}</div>${nav}</div>`;
 }
 const tint = id => S.tabs.find(t => t.id === id).color; // a block keeps its home tab's colour on Today
-const TILES = ['area', 'grid'];
+const TILES = ['area', 'grid', 'anytime'];
 export function tabView() {
   const page = pageView(); if (page) return page;
   const t = current(), list = [...t.blocks];

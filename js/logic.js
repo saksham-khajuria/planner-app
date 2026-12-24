@@ -47,8 +47,6 @@ export function dueOn(r, dates, date, now) {
 export const rhythmText = r => r.per === 'any' ? 'no target' : r.per === 'days' ? (r.n === 1 ? 'every day' : `every ${r.n} days`)
   : `${r.n === 1 ? 'once' : r.n === 2 ? 'twice' : r.n + ' times'} a ${r.per}`;
 
-// Undated one-time to-dos in an area, such as "Gym", that may really be meant to repeat.
-export const couldRepeat = S => { const areas = new Set(S.tabs.flatMap(t => t.blocks).filter(b => b.type === 'area').map(b => b.id)); return S.items.filter(x => x.kind === 'todo' && x.project === undefined && !x.due && !x.note && areas.has(x.block)); };
 // Turn a one-time to-do into an activity with its own tick on every date. The day it was finished stays recorded.
 export function makeActivity(S, id, now) {
   const i = S.items.findIndex(x => x.id === id), x = S.items[i];
@@ -88,14 +86,22 @@ export const activityFor = (S, x) => S.items.find(r => r.kind === 'rhythm' && r.
 
 /* ---------- to-dos ---------- */
 export const PRI = ['', 'low', 'medium', 'high'];
-export const byTodo = (a, b) => (!!a.done - !!b.done) || (a.due || '9').localeCompare(b.due || '9') || (b.pri || 0) - (a.pri || 0);
+// `due` is a deadline. `plan` is the day picked for doing it, with an optional time in `at`. With neither, it can be done anytime.
+export const dayOf = x => (x.plan && x.due ? (x.plan < x.due ? x.plan : x.due) : x.plan || x.due || '');
+// Pick a day for it, or no day at all. A day after the due date moves the due date too; returns true when it did.
+export function planFor(x, day, at = '') {
+  delete x.plan; delete x.at; if (!day) { x.due = ''; delete x.from; return false; }
+  const late = !!x.due && day > x.due; if (late) { x.due = day; delete x.from; } else if (day !== x.due) x.plan = day;
+  if (at) x.at = at; return late;
+}
+export const byTodo = (a, b) => (!!a.done - !!b.done) || (dayOf(a) || '9').localeCompare(dayOf(b) || '9') || (a.at || '99').localeCompare(b.at || '99') || (b.pri || 0) - (a.pri || 0);
 // Counts towards the day's score: due that day, overdue today, or finished that day.
 export function todoDue(x, date, now) {
-  if (!x.due) return false;
-  return x.due === date || (x.due < date && (x.done ? x.done === date : date === now)) || (!!x.from && x.done === date);
+  const d = dayOf(x); if (!d) return false;
+  return d === date || (d < date && (x.done ? x.done === date : date === now)) || (!!(x.from || x.plan) && x.done === date);
 }
-// On the day's list: also every day from when it was opened (or due) until it is done, up to today.
-export const todoOn = (x, date, now) => todoDue(x, date, now) || (!!x.due && !x.done && (x.from && x.from < x.due ? x.from : x.due) <= date && date <= now);
+// On the day's list: also every day after that until it is done, up to today. Never before its day.
+export const todoOn = (x, date, now) => todoDue(x, date, now) || (!!dayOf(x) && !x.done && dayOf(x) <= date && date <= now);
 
 /* ---------- work: project > task > steps ---------- */
 export const isTask = x => x.kind === 'todo' && x.project !== undefined;
@@ -132,24 +138,25 @@ export function reopenTask(S, x) {
 }
 
 /* ---------- day score ---------- */
-const itemOf = (S, x, wait = false) => ({ wait, key: x.id, kind: 'todo', task: isTask(x), title: x.title, on: !!x.done, a: 'todo', x: x.id, due: x.due, from: x.from, done: x.done, note: x.note, ...(x.mins && !x.done ? { sub: `${hm(x.mins)} planned` } : {}) });
+const itemOf = (S, x, wait = false) => ({ wait, key: x.id, kind: 'todo', task: isTask(x), title: x.title, on: !!x.done, a: 'todo', x: x.id, day: dayOf(x), due: x.due, plan: x.plan, at: x.at, from: x.from, done: x.done, note: x.note, ...(x.mins && !x.done ? { sub: `${hm(x.mins)} planned` } : {}) });
 export const countFor = (S, ref, date) => S.entries.find(e => e.kind === 'count' && e.ref === ref && e.date === date)?.n || 0;
 export const rateFor = (S, ref, date) => S.entries.find(e => e.kind === 'rate' && e.ref === ref && e.date === date)?.n || 0;
 export const trackOn = (S, ref, date) => S.entries.some(e => e.kind === 'track' && e.ref === ref && e.date === date);
 export const topFor = (S, date) => S.items.filter(x => x.kind === 'todo' && x.top === date).sort((a, b) => (a.topAt || 0) - (b.topAt || 0)).slice(0, 3);
 
 export function blockItems(S, b, date, now) {
-  const todos = f => S.items.filter(x => x.kind === 'todo' && f(x)).sort(byTodo).map(x => itemOf(S, x, !!x.due && !todoDue(x, date, now))); // wait: listed, but not scored
+  const todos = f => S.items.filter(x => x.kind === 'todo' && f(x)).sort(byTodo).map(x => itemOf(S, x, !!dayOf(x) && !todoDue(x, date, now))); // wait: listed, but not scored
   const rhythms = () => S.items.filter(x => x.kind === 'rhythm' && x.block === b.id).flatMap(r => {
     const dates = didDates(S, r.id), on = dates.includes(date);
     return on || dueOn(r, dates, date, now) ? [{ key: r.id, kind: 'rhythm', title: r.title, on, a: 'did', x: r.id, sub: rhythmText(r) }] : [];
   });
+  const extra = x => !dayOf(x) && x.done === date; // no date: only counts on the day it was done
   switch (b.type) {
     case 'top3': return topFor(S, date).map(x => itemOf(S, x));
     case 'projects': return todos(x => x.project !== undefined && todoOn(x, date, now));
     case 'rhythm': return rhythms();
-    case 'area': return [...rhythms(), ...todos(x => x.block === b.id && todoOn(x, date, now))];
-    case 'todo': return todos(x => x.block === b.id && (todoOn(x, date, now) || (!x.due && (x.done ? x.done === date : date === now))));
+    case 'area': return [...rhythms(), ...todos(x => x.block === b.id && (todoOn(x, date, now) || extra(x)))];
+    case 'todo': return todos(x => x.block === b.id && (todoOn(x, date, now) || extra(x)));
     case 'counter': { const n = countFor(S, b.id, date); return [{ key: b.id, kind: 'counter', title: b.title, on: n >= b.goal, a: 'count1', x: b.id, sub: `${n} of ${b.goal}` }]; }
     case 'rating': { const n = rateFor(S, b.id, date); return [{ key: b.id, kind: 'rating', title: b.title, on: n > 0, a: 'rateAsk', x: b.id, sub: n ? `${n} of 5` : 'Not rated' }]; }
     case 'tracker': return [{ key: b.id, kind: 'tracker', title: b.title, on: trackOn(S, b.id, date), a: 'track', x: b.id }];
@@ -228,16 +235,20 @@ export function streak(dates, now) {
 
 /* ---------- money ---------- */
 // Suggested categories. Any other name works too, and is offered again once it has been used.
-export const CATS = { Groceries: 'sage', Food: 'coral', Transport: 'amber', Home: 'peach', Health: 'sage', Shopping: 'rose', Fun: 'plum', Bills: 'slate', Other: 'sand' };
+export const BILLS = 'Bills & rent';
+export const CATS = { Groceries: 'sage', Food: 'coral', [BILLS]: 'slate', Wants: 'rose', Needs: 'peach', Transport: 'amber', Home: 'peach', Health: 'sage', Shopping: 'rose', Fun: 'plum', Bills: 'slate', Other: 'sand' };
+const SUGGEST = ['Groceries', 'Food', BILLS, 'Wants', 'Needs', 'Transport', 'Health', 'Other']; // the rest of CATS only keeps its colours
 const PAINT = [...new Set(Object.values(CATS))];
 export const catColor = c => (Object.hasOwn(CATS, c) ? CATS[c] : PAINT[[...c.toLowerCase()].reduce((a, k) => (a * 31 + k.codePointAt(0)) % 9973, 7) % PAINT.length]);
 // Categories already used, most recent first, then the unused suggestions.
 export function catsOf(S) {
   const used = S.entries.filter(e => e.kind === 'expense').reverse().map(e => e.cat);
-  return [...new Set([...used, ...Object.keys(CATS).filter(c => c !== 'Bills')])];
+  return [...new Set([...used, ...SUGGEST])];
 }
 // "amazon" and "Amazon" are one category.
-export function catName(S, name) { const n = (name || '').trim().replace(/\s+/g, ' ').slice(0, 30).trim(); return [...catsOf(S), 'Bills'].find(c => c.toLowerCase() === n.toLowerCase()) || n; }
+export function catName(S, name) { const n = (name || '').trim().replace(/\s+/g, ' ').slice(0, 30).trim(); return knownCat(S, n) || n; }
+// The category this text names, if there is one: "bills and rent" and "Rent" both mean Bills & rent.
+export const knownCat = (S, name) => { const k = s => s.toLowerCase().replace(/\band\b/g, '&').replace(/\s+/g, ' ').trim(), n = k(name || ''); return catsOf(S).find(c => k(c) === n) || (/^(bills?|rent|bills? & rents?|rent & bills?)$/.test(n) ? BILLS : ''); };
 export const cents = n => Math.round((Number(n) || 0) * 100) / 100;
 // A month uses its own income and budget, or the latest earlier month's.
 export function budgetFor(S, m) {
@@ -250,9 +261,30 @@ export function moneyFor(S, m) {
   const expenses = S.entries.filter(e => e.kind === 'expense' && monthOf(e.date) === m).reverse().sort((a, b) => b.date.localeCompare(a.date));
   const by = Object.create(null);
   for (const e of expenses) by[e.cat] = cents((by[e.cat] || 0) + e.amount);
-  for (const e of S.entries) if (e.kind === 'paid' && e.month === m) by.Bills = cents((by.Bills || 0) + e.amount);
+  for (const e of S.entries) if (e.kind === 'paid' && e.month === m) by[BILLS] = cents((by[BILLS] || 0) + e.amount);
   const spent = cents(Object.values(by).reduce((a, b) => a + b, 0)), { income, budget } = budgetFor(S, m);
   return { expenses, by: Object.entries(by).sort((a, b) => b[1] - a[1]), spent, income, budget, left: cents(income - spent) };
+}
+
+// Spending over a week (Sunday to Saturday), a month or a year. `date` is any day in it.
+export function spanRange(span, date) {
+  if (span === 'week') return { from: weekStart(date), to: addDays(weekStart(date), 6) };
+  if (span === 'year') return { from: `${date.slice(0, 4)}-01-01`, to: `${date.slice(0, 4)}-12-31` };
+  return { from: `${monthOf(date)}-01`, to: monthDays(monthOf(date)).at(-1) };
+}
+// The next or previous one. Coming back to the current one lands on today.
+export function spanMove(span, date, n, now) {
+  const d = span === 'week' ? addDays(date, 7 * n) : addMonths(monthOf(date), n * (span === 'year' ? 12 : 1)) + '-01', r = spanRange(span, d);
+  return now >= r.from && now <= r.to ? now : d;
+}
+export function spentIn(S, span, date, cat = '') {
+  const { from, to } = spanRange(span, date), all = S.entries.filter(e => (e.kind === 'expense' || e.kind === 'paid') && e.date >= from && e.date <= to).map(e => (e.kind === 'paid' ? { ...e, cat: BILLS } : e)).reverse().sort((a, b) => b.date.localeCompare(a.date));
+  const sum = l => cents(l.reduce((a, e) => a + e.amount, 0)), by = new Map(); for (const e of all) by.set(e.cat, cents((by.get(e.cat) || 0) + e.amount)); if (cat && !by.has(cat)) by.set(cat, 0);
+  const list = cat ? all.filter(e => e.cat === cat) : all, part = (a, b, label) => ({ from: a, to: b, label, n: sum(list.filter(e => e.date >= a && e.date <= b)) }), parts = [];
+  if (span === 'week') for (const d of weekOf(from)) parts.push(part(d, d, 'SMTWTFS'[toDate(d).getDay()]));
+  else if (span === 'year') for (let m = 1; m <= 12; m++) { const k = `${from.slice(0, 4)}-${p2(m)}`; parts.push(part(`${k}-01`, monthDays(k).at(-1), 'JFMAMJJASOND'[m - 1])); }
+  else for (let a = from; a <= to;) { const end = addDays(weekStart(a), 6), b = end > to ? to : end; parts.push(part(a, b, a === b ? `${+a.slice(8)}` : `${+a.slice(8)}–${+b.slice(8)}`)); a = addDays(b, 1); }
+  return { from, to, list, total: sum(list), all: sum(all), by: [...by].sort((a, b) => b[1] - a[1]), parts };
 }
 
 /* ---------- calendar ---------- */
@@ -262,7 +294,7 @@ export function onDay(S, date) {
   const out = [];
   for (const x of S.items) {
     if (x.kind === 'event' && x.date === date) out.push({ ...x, a: 'editEvent', color: x.block ? colorOf(x.block) || 'peach' : x.cat === 'work' ? 'amber' : 'rose' });
-    else if (x.kind === 'todo' && x.due === date) out.push({ ...x, a: 'editTodo', color: x.block ? colorOf(x.block) || 'sage' : 'amber' });
+    else if (x.kind === 'todo' && (x.due === date || x.plan === date)) out.push({ ...x, ...(x.at && dayOf(x) === date ? { time: x.at } : {}), a: 'editTodo', color: x.block ? colorOf(x.block) || 'sage' : 'amber' });
     else if (x.kind === 'goal' && x.date === date) out.push({ ...x, a: 'editGoal', color: colorOf(x.block) || 'plum' });
     else if (x.kind === 'bill' && m >= x.from && billDue(x, m) === date) out.push({ ...x, a: 'editBill', done: !!billPaid(S, x.id, m), color: 'slate' });
   }

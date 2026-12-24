@@ -34,7 +34,7 @@ export const time = t => { if (!t) return ''; const [h, m] = t.split(':'); retur
 export const cash = n => { try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: S.settings.currency }).format(n); } catch { return n.toFixed(2); } };
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-export const ui = { tab: 'today', sel: today(), month: today().slice(0, 7), calMonth: today().slice(0, 7), calView: 'month', enter: true, grid: '', type: 'task', list: '', pages: [] };
+export const ui = { tab: 'today', sel: today(), span: 'month', at: today(), cat: '', get month() { return this.at.slice(0, 7); }, calMonth: today().slice(0, 7), calView: 'month', enter: true, grid: '', type: 'task', list: '', pages: [] };
 // A tile opens a page inside the tab: x is 'kind|id'.
 export const tile = (x, title, sub, p = null, over = '') => html`<button class="card tile" data-a="page" data-x="${x}">${over ? html`<span class="lab">${over}</span>` : ''}<b>${title}</b><small>${sub}</small>${p === null ? '' : html`<span class="bar" aria-hidden="true"><i style="width:${Math.round(p * 100)}%"></i></span>`}</button>`;
 export const PAGES = {};              // page kind -> id => { title, body, edit, nav }, or nothing if it is gone

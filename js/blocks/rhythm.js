@@ -30,7 +30,7 @@ A.newRhythm = block => form('New activity', [...rhythmFields(), ...(block ? [] :
 A.areaKind = x => { const [id, k] = x.split('|'); ui['once' + id] = k === 'once'; redraw(); };
 F.area = (v, id) => {
   if (!v.title) return;
-  if (ui['once' + id]) { const d = ui.sel; newTodo({ title: v.title, block: id, due: d }); commit(d <= today() ? d : ''); } else { add({ kind: 'rhythm', block: id, title: v.title, per: 'any', n: 1, from: today() }); commit(); }
+  if (ui['once' + id]) { newTodo({ title: v.title, block: id }); commit(); } else { add({ kind: 'rhythm', block: id, title: v.title, per: 'any', n: 1, from: today() }); commit(); }
   return true;
 };
 A.daily = id => { close(); const x = item(id); undoable(`${x.title}: now tracked by day`, () => makeActivity(S, id, today()), since(x.done || today())); };

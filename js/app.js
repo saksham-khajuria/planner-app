@@ -5,7 +5,7 @@ import { tabRow, tabView, current, C } from './tabs.js';
 import { backupDue, saveSettings } from './more.js';
 import './blocks/todo.js'; import './blocks/rhythm.js'; import './blocks/trackers.js'; import './blocks/general.js';
 import { tick, again } from './blocks/work.js';
-import './blocks/pins.js'; import './blocks/day.js'; import './blocks/money.js';
+import './blocks/pins.js'; import './blocks/anytime.js'; import './blocks/day.js'; import './blocks/money.js';
 
 const keyOf = i => `${i.form?.dataset.f}|${i.form?.dataset.x}|${i.name}`;
 onRender(() => {
@@ -71,7 +71,7 @@ C.settings = saveSettings;
 C.cat = el => { el.form.elements.newcat.value = ''; $('#caterr').textContent = ''; }; // picking a category replaces a typed one
 
 let day = today(), left = Date.now();
-function newDay() { const now = today(); if (now === day) return false; if (ui.sel === day) ui.sel = now; if (ui.month === monthOf(day)) ui.month = monthOf(now); if (ui.calMonth === monthOf(day)) ui.calMonth = monthOf(now); day = now; return true; }
+function newDay() { const now = today(); if (now === day) return false; if (ui.sel === day) ui.sel = now; if (ui.at === day) ui.at = now; if (ui.calMonth === monthOf(day)) ui.calMonth = monthOf(now); day = now; return true; }
 setInterval(() => { tick(); if (newDay()) commit(); }, 500);
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible') { flush(); left = Date.now(); return; }

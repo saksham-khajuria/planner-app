@@ -1,5 +1,5 @@
 // Reads checklist lines such as "- [x] Work - Fix login - Time: Dec 22, 2026 at 11:00 AM". Plain rules: no AI, no network.
-import { uid, isDate, isTime, addDays, daysBetween, isTask, openTasks, projectOf, cents, catsOf, catName, PRI, sameName, logDid, spanOf, hm } from './logic.js';
+import { uid, isDate, isTime, addDays, daysBetween, isTask, openTasks, projectOf, cents, catsOf, catName, knownCat, PRI, sameName, logDid, spanOf, hm, dayOf, planFor } from './logic.js';
 
 export class Problem extends Error { constructor(m, where) { super(m); this.where = where; } }
 export const fail = (m, where) => { throw new Problem(m, where); };
@@ -30,7 +30,7 @@ export function parseWhen(text, now) {
 }
 
 /* ---------- one line ---------- */
-const SEP = /\s+[-–—]+\s+/, LABEL = /^(?:time|due|by|date|when)\s*:\s*(.*)$/i;
+const SEP = /\s+[-–—]+\s+/, LABEL = /^(?:time|due|by|date|when|plan|planned)\s*:\s*(.*)$/i;
 const WORDS = [['work', 'work'], ['life', 'life'], ['activity', 'activity'], ['event', 'event'], ['money', 'money'], ['expense', 'money'], ['spent', 'money'], ['pomodoros', 'pomodoro'], ['pomodoro', 'pomodoro'], ['note', 'note']];
 const lists = S => S.tabs.flatMap(t => t.blocks.filter(b => ['area', 'todo'].includes(b.type)).map(b => ({ id: b.id, title: b.title, tab: t })));
 const rhythms = S => S.items.filter(i => i.kind === 'rhythm');
@@ -52,14 +52,15 @@ function known(S, text) {
 export function heading(line) { const w = word(line.replace(/^#+\s*/, '').replace(/\*\*/g, '')); return w && !w.rest && ['work', 'life'].includes(w.kind) ? w.kind : ''; }
 
 const short = (d, now) => (d === now ? 'today' : `${MON[+d.slice(5, 7) - 1].replace(/^./, c => c.toUpperCase())} ${+d.slice(8)}${d.slice(0, 4) === now.slice(0, 4) ? '' : `, ${d.slice(0, 4)}`}`);
-const dueMsg = (x, now) => (x.due ? `, ${x.due === now ? (x.from ? 'due today' : 'for today') : `due ${short(x.due, now)}${x.due < now ? ' (overdue)' : ''}`}${x.from ? `, on your list from ${short(x.from, now)}` : ''}` : '');
+const h12 = t => `${+t.slice(0, 2) % 12 || 12}:${t.slice(3)} ${+t.slice(0, 2) < 12 ? 'AM' : 'PM'}`;
+const dueMsg = (x, now) => (!dayOf(x) ? ', no date' : `${x.plan && x.plan !== x.due ? `, planned for ${short(x.plan, now)}` : ''}${x.due ? `, ${x.due === now ? (x.from ? 'due today' : 'for today') : `due ${short(x.due, now)}${x.due < now ? ' (overdue)' : ''}`}` : ''}${x.at ? ` at ${h12(x.at)}` : ''}`);
 
 export function readLine(S, line, now, head, prune) {
   let text = line.replace(/[\u00a0\u202f\u2007]/g, ' ').replace(/\*\*/g, '').trim(), box = null, m;
   if ((m = /(^|\s|[-–—:])\s*(?:[-*•]\s*)?\[\s*([xX✓✔]?)\s*\]\s*/.exec(text))) { box = !!m[2]; text = (text.slice(0, m.index) + (text.slice(0, m.index).trim() ? ' - ' : '') + text.slice(m.index + m[0].length)).trim(); }
   else if ((m = /^(✅|☑️?|✔️?|☐|⬜️?|○|◯)\s*/.exec(text))) { box = !/☐|⬜|○|◯/.test(m[1]); text = text.slice(m[0].length); }
   text = text.replace(/^[-–—\s]+/, '').replace(/([-–—:])\s*[-–—]\s+/g, '$1 ');
-  text = text.replace(/(\S)\s+((?:time|due)\s*:\s*)(?=\S)/gi, (all, c, l, k, t) => (!/[-–—]/.test(c) && parseWhen(t.slice(k + all.length).split(/\s+[-–—]+\s+|\s+(?:time|due)\s*:/i)[0], now) ? `${c} - ${l}` : all)); // "Title Time: Dec 22" without the dash
+  text = text.replace(/(\S)\s+((?:time|due|plan|planned)\s*:\s*)(?=\S)/gi, (all, c, l, k, t) => (!/[-–—]/.test(c) && parseWhen(t.slice(k + all.length).split(/\s+[-–—]+\s+|\s+(?:time|due|plan|planned)\s*:/i)[0], now) ? `${c} - ${l}` : all)); // "Title Time: Dec 22" without the dash
 
   // "Title 12/26/26, 1:01 AM" and "Title- 12/26/26": a full date at the end of a part counts even without " - " before it.
   text = text.replace(/(\S)\s*[-–—]?\s+(\d{1,2}\/\d{1,2}\/\d{2,4}(?:,?\s+(?:at\s+)?\d{1,2}:\d{2}(?:\s*[ap]\.?m\.?)?)?)(?=\s+[-–—]+\s|$)/gi, (all, c, d) => (!/[-–—:]/.test(c) && parseWhen(d, now) ? `${c} - ${d}` : all));
@@ -67,40 +68,44 @@ export function readLine(S, line, now, head, prune) {
   const at = word(text) || (head ? { kind: head, rest: text } : known(S, text));
   if (!at) fail('Start it with Work, Life, or the name of an activity', true);
 
-  // Take the dates out. "Time:" is the day it was opened or done. "Due:", or a date with no label, is the deadline.
-  let when = null, stamp = null, dead = null, pri = 0, span = null; const segs = [], life = ['did', 'activity', 'life', 'list'].includes(at.kind);
+  // Take the dates out. "Time:" is the day it was opened or done. "Due:", or a date with no label, is the deadline. "Plan:" is the day to do it.
+  let when = null, aim = null, stamp = null, dead = null, pri = 0, span = null; const segs = [], life = ['did', 'activity', 'life', 'list'].includes(at.kind);
   // "Guitar 2 hours" and "Guitar for 2 hours" read like "Guitar - 2 hours", when Guitar is an activity.
   const apart = p => { const k = life && /^(.*?\S)\s+(?:for\s+)?(\+?\s*(?:\d|half an|an hour|one hour|another ).*)$/i.exec(p); return k && spanOf(k[2]) && (at.kind === 'activity' || rhythms(S).some(r => sameName(r.title, k[1].split('>').at(-1).trim()))) ? [k[1], k[2]] : [p]; };
   for (const p of at.rest.split(SEP).map(x => x.trim()).filter(Boolean).flatMap(apart)) {
     const l = LABEL.exec(p), w = parseWhen(l ? l[1] : p.replace(/^(?:on|by)\s+/i, ''), now);
-    if (l) { if (!w) fail(`"${l[1]}" is not a date like Dec 24, 2026 at 3:00 PM`); if (/^(due|by)/i.test(p)) dead = w; else when = w; }
+    if (l && !w && !segs.length && /^plan/i.test(p)) segs.push(p); // a title such as "Plan: team offsite"
+    else if (l) { if (!w) fail(`"${l[1]}" is not a date like Dec 24, 2026 at 3:00 PM`); if (/^(due|by)/i.test(p)) dead = w; else if (/^plan/i.test(p)) aim = w; else when = w; }
     else if (w?.sure) { if (/^by\s/i.test(p)) dead = w; else stamp = w; }
     else if (/^(low|medium|high)(\s+priority)?$/i.test(p)) pri = PRI.indexOf(p.toLowerCase().split(/\s/)[0]);
     else if (life && spanOf(p)) span = { ...spanOf(p), text: p };
     else segs.push(p);
   }
-  if (at.kind === 'event') when ??= dead;
+  if (at.kind === 'event') when ??= dead ?? aim;
   if (stamp && (box === false || (box === null && ['work', 'project', 'life', 'list'].includes(at.kind)))) dead ??= stamp; else when ??= stamp;
   const given = !!(when || dead), day = when?.date || now, start = day, past = day > now ? now : day;
-  const due = dead && (box !== true || !when) ? dead.date : day, from = due > day ? day : ''; // open from `day` until done, due on `due`
+  // An open item with no date in its line gets none: it waits under Anytime.
+  const plan = box !== true && aim ? aim.date : '', planAt = plan ? aim.time : '';
+  const due = dead && (box !== true || !when) ? dead.date : box === true || (when && !plan) ? day : '', from = due > day ? day : '';
   const need = (v, what) => v || fail(`Missing ${what}`);
 
   // Add a to-do, or bring the one that is already there up to date, so pasting a list twice never doubles it.
   const put = (o, same, where) => {
-    const l = S.items.filter(x => x.kind === 'todo' && sameName(x.title, o.title) && same(x)).sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
+    const l = S.items.filter(x => x.kind === 'todo' && sameName(x.title, o.title) && same(x)).sort((a, b) => (dayOf(a) || '9').localeCompare(dayOf(b) || '9'));
     const on = x => !x.due || x.due === due || x.due === day || x.from === day, was = l.find(x => x.done && (x.done === past || (given && x.due === due)));
     // Finishing something clears the open one with that name, even if the days differ.
     const open = l.find(x => !x.done && (!given || on(x))) || (box && !was ? l.find(x => !x.done) : undefined);
     if (!open && was) return [`Already done: ${was.title}`];
     if (open && !box) {
       if (pri) open.pri = pri; if (o.mins) open.mins = o.mins; const moved = dead && open.due !== due;
-      if (given && (!open.due || moved)) { open.due = due; if (from) open.from = from; else delete open.from; }
-      return [`Already there: ${open.title}${open.mins ? `, ${hm(open.mins)}` : ''}${dueMsg(open, now)}`, moved && day <= now ? day : undefined];
+      if (due && (!open.due || moved)) { open.due = due; if (from) open.from = from; else delete open.from; if (!dead) { delete open.plan; delete open.at; } }
+      const aimed = plan && (dayOf(open) !== plan || (open.at || '') !== planAt); if (aimed) planFor(open, plan, planAt);
+      return [`${aimed ? 'Planned' : 'Already there'}: ${open.title}${open.mins ? `, ${hm(open.mins)}` : ''}${dueMsg(open, now)}`, moved && day <= now ? day : aimed && plan <= now ? plan : undefined];
     }
     const x = open || { id: uid(), kind: 'todo', title: o.title, block: '', due, ...(from && !box ? { from } : {}), pri, done: '', note: o.note || '', top: '', topAt: 0, ...(o.mins ? { mins: o.mins } : {}), ...o.home() };
-    if (!open) S.items.push(x);
+    if (!open) S.items.push(x); if (!open && plan) planFor(x, plan, planAt);
     if (box) { x.done = past; if (S.focus === x.id) S.focus = ''; if (x.project) prune.add(x.project); return [`${where(x)}: ${x.title}, done ${short(past, now)}`, past]; }
-    return [`${where(x)}: ${x.title}${x.mins ? `, ${hm(x.mins)}` : ''}${dueMsg(x, now)}`, day <= now ? day : undefined];
+    return [`${where(x)}: ${x.title}${x.mins ? `, ${hm(x.mins)}` : ''}${dueMsg(x, now)}`, dayOf(x) && dayOf(x) <= now ? dayOf(x) : undefined];
   };
 
   const work = (parts, pr) => {
@@ -119,17 +124,17 @@ export function readLine(S, line, now, head, prune) {
     if (had && (s.done || !box)) return [`Already ${s.done ? 'done' : 'there'}: ${s.title}`];
     if (!s) t.subs.push(s = { id: uid(), title: path[1], done: '' });
     if (box) s.done = past;
-    else if (given && !t.due) { t.due = due; if (from) t.from = from; }
-    return [`${where(t)} > ${t.title}${made}: step ${s.title}${box ? `, done ${short(past, now)}` : given ? dueMsg(t, now) : ''}`, box ? past : undefined];
+    else if (plan) planFor(t, plan, planAt); else if (due && !t.due) { t.due = due; if (from) t.from = from; }
+    return [`${where(t)} > ${t.title}${made}: step ${s.title}${box ? `, done ${short(past, now)}`  : given || plan ? dueMsg(t, now) : ''}`, box ? past : undefined];
   };
   const activity = (r, notes) => {
-    const day = box !== false && !when && dead ? dead.date : start, past = day > now ? now : day;
+    const day = plan || (box !== false && !when && dead ? dead.date : start), past = day > now ? now : day;
     const note = notes.join(', '), had = S.entries.find(e => e.kind === 'did' && e.itemId === r.id && e.date === day);
-    const plans = S.items.filter(x => x.kind === 'todo' && !x.done && x.block === r.block && sameName(x.title, r.title)).sort((a, b) => a.due.localeCompare(b.due));
-    if (box === false || (box === null && day > now)) return had ? [`Already logged: ${r.title}, ${short(day, now)}`] : put({ title: r.title, note, mins: span?.mins, home: () => ({ block: r.block }) }, x => x.block === r.block, () => 'Planned');
-    const plan = plans.find(x => x.due === day || x.from === day), late = plan || plans.find(x => (x.from || x.due) <= past);
+    const plans = S.items.filter(x => x.kind === 'todo' && !x.done && x.block === r.block && sameName(x.title, r.title)).sort((a, b) => (dayOf(a) || '9').localeCompare(dayOf(b) || '9'));
+    if (box === false || (box === null && (plan || day > now))) return had && (given || plan) ? [`Already logged: ${r.title}, ${short(day, now)}`] : put({ title: r.title, note, mins: span?.mins, home: () => ({ block: r.block }) }, x => x.block === r.block, () => 'Planned');
+    const same = plans.find(x => dayOf(x) === day || x.due === day), late = same || plans.find(x => dayOf(x) <= past); // no date counts as open
     const was = S.entries.find(e => e.kind === 'did' && e.itemId === r.id && e.date === past)?.mins || 0, seen = S.entries.some(e => e.kind === 'did' && e.itemId === r.id && e.date === past);
-    const mins = span?.mins || (!seen && late?.mins) || 0, fresh = logDid(S, r, past, note, mins, span?.more), gone = fresh ? late : plan; // done as planned: keep the planned time
+    const mins = span?.mins || (!seen && late?.mins) || 0, fresh = logDid(S, r, past, note, mins, span?.more), gone = fresh ? late : same; // done as planned: keep the planned time
     if (gone) S.items = S.items.filter(x => x !== gone); // the plan becomes the record
     const total = Math.min(1440, span?.more ? was + mins : mins), time = !mins ? '' : was && span?.more ? `, +${hm(mins)}, ${hm(total)} in total` : `, ${hm(total)}${was && was !== total ? ` instead of ${hm(was)}` : ''}`;
     return [fresh ? `Did ${r.title}${note ? `: ${note}` : ''}${time}, ${short(past, now)}` : `Already logged: ${r.title}${was ? `, ${hm(was)}` : ''}, ${short(past, now)}`, past];
@@ -168,9 +173,13 @@ export function readLine(S, line, now, head, prune) {
       return [`Event: ${title}, ${short(day, now)}${when?.time ? ` at ${when.time}` : ''}`, day <= now ? day : undefined];
     }
     case 'money': {
-      const i = segs.findIndex(p => /^[$€£₹]?\s*\d[\d,]*(\.\d{1,2})?$/.test(p)); if (i < 0) fail('Missing an amount like 12.50');
+      if (box === false) fail('Money is for what you already spent, so it needs [x]. To remember to buy something, use Life');
+      const i = segs.findIndex(p => /^[$€£₹]?\s*\d[\d,]*(\.\d{1,2})?(\s*(dollars?|bucks|usd))?$/i.test(p)); if (i < 0) fail('Missing an amount like 12.50');
       const amount = cents(segs[i].replace(/[^\d.]/g, '')); if (!(amount > 0)) fail('Missing an amount like 12.50');
-      const [cat, ...why] = segs.filter((_, k) => k !== i), c = catName(S, need(cat, 'category')), title = why.join(' - ') || c, fresh = !catsOf(S).includes(c);
+      // Amount - Category - What. With the amount later, as in "Pizza - 27 - Food", the part that is a known category is the category.
+      const parts = segs.filter((_, k) => k !== i); need(parts[0], 'category');
+      const at = parts.length === 1 ? (knownCat(S, parts[0]) ? 0 : -1) : i === 0 || knownCat(S, parts[0]) ? 0 : Math.max(1, parts.findIndex(p => knownCat(S, p)));
+      const c = at < 0 ? 'Other' : catName(S, parts[at]), title = parts.filter((_, k) => k !== at).join(' - ') || c, fresh = !catsOf(S).includes(c);
       if (S.entries.some(e => e.kind === 'expense' && e.date === past && e.amount === amount && e.cat === c && sameName(e.title, title))) return [`Already logged: ${title}, ${amount.toFixed(2)}`];
       S.entries.push({ id: uid(), kind: 'expense', date: past, title, amount, cat: c }); return [`Spent ${amount.toFixed(2)} on ${title} (${c}${fresh ? ', new category' : ''}), ${short(past, now)}`];
     }

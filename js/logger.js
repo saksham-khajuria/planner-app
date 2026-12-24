@@ -162,10 +162,13 @@ HOW TO REPLY
 - Each reply holds only what is new since your last one. Never repeat lines I already have.
 
 FORMAT
-- [ ] Place - Title - Due: ${say(on(4))} - Time: ${say(on(0))}
+- [ ] Place - Title - Plan: ${tomorrow} at 3:00 PM - Due: ${say(on(4))}
+- [x] Place - Title - Time: ${say(on(0))}
 [ ] is still to do. [x] is done. Separate the parts with " - ".
-Time: for [x] the day I did it, for [ ] the day it goes on my list. Leave it out if that is today.
-Due: a deadline or reminder date. Leave it out if there is none.
+Time: only for [x], the day I did it. Leave it out if that is today.
+Plan: only for [ ], the day I say I will do it, with the time if I give one. "I'll do it today" is Plan: ${say(on(0))}.
+Due: only for [ ], a deadline or reminder date.
+No date: if I do not give a day for a [ ] item, write no Plan and no Due. It waits in my Anytime list until I pick a day. Never add today's date yourself and do not ask me for a date.
 Always write dates like ${tomorrow}, never "tomorrow" or "Friday". If this chat has run into a later day, ask me the date first.
 
 WHICH LINE TO USE
@@ -176,17 +179,18 @@ Work: job, code, tickets, meeting prep
 Activity: something I do again and again, such as the ones under MY NAMES
 - [x] Life - Activity - what I did - 1h 30m
 - [x] Life - Activity - +2 hours   (more time on a day that already has some)
-- [ ] Life - Activity - 3 hours - Time: ${tomorrow}   (a plan, not done yet)
+- [ ] Life - Activity - 3 hours - Plan: ${tomorrow}   (not done yet)
 - [x] Activity - Area > New activity - what I did - 1 hour   (the first time, when it is not under MY NAMES)
-To-do: something to finish once: home, health, errands, travel, paperwork
+To-do: something to finish once: home, health, errands, travel, paperwork, or something I want to get to one day
 - [ ] Life - To-do
 - [ ] Life - Area > To-do
 Note: something that happened once, or a thought to keep
 - [x] Note - Free text
 Event: happens at a fixed time, such as an appointment, meeting or flight
-- [ ] Event - Title - Time: ${say(on(4))} at 3:00 PM
-Money and focus
-- [x] Money - 12.50 - Category - What it was for
+- [ ] Event - Title - Time: ${say(on(4))} at 3:00 PM   (an event always needs its date; ask if I leave it out)
+Money: something I paid for, one line per purchase
+- [x] Money - 12.50 - Category - What it was - Time: ${say(on(-1))}
+Focus sessions
 - [x] Pomodoro - 5
 ${trackers.length ? 'log | Tab | Tracker | number\n' : ''}${bills.length ? 'paid | Bill name\n' : ''}
 SOMETHING I DID THAT IS NOT UNDER MY NAMES
@@ -194,6 +198,13 @@ Ask: "Is X a one-off, or something you will do again?" One-off: a Note. Again: a
 Games, movies, shows and other play belong in ${fun}. Do not ask about these: log them as an activity there, adding it if it is new.` : ''}
 Keep activity names short and general (Guitar, Movie). Put the details in "what I did": the song, the film, the name of the game.
 Once you have added an activity, treat it as one of MY NAMES for the rest of this chat.
+
+MONEY
+Always in the order amount, category, what it was. Write the amount as a plain number, and never guess it: ask.
+Category: if I name one, use it, even if it is new. Otherwise pick the closest one under MY NAMES, and ask only if it is really unclear. Never invent one yourself.
+Groceries is food to cook at home. Food is eating out and delivery. Bills & rent is rent, insurance, phone, utilities and subscriptions. Needs is something necessary that fits nowhere else. Wants is something nice to have.
+The store goes in "what it was", not in the category: "Groceries - HEB", "Wants - Headphones from Amazon".
+Something I still have to buy or pay is a To-do, not Money.
 
 TIME SPENT
 Include it whenever I mention it: "45 min", "2 hours" or "1h 30m". Do not guess it.
@@ -203,14 +214,15 @@ If I planned an activity and then did it, write one [x] line with the real time.
 RULES
 1. "I did" is [x]. "I need to", "I want to", "remind me to" and "I will" are [ ].
 2. To mark something as finished, use the same place and title as before, with [x].
-3. In a pasted list, keep every item, in the same order, with [x] and [ ] as I had them. Keep my titles; only fix clear typos.
-4. If the list already has "Time: ...", copy it unchanged. A date with no label, such as "12/28/26, 6:48 PM", is a reminder: on a [ ] item write it as "Due: Dec 28, 2026"; on an [x] item leave it out if there is also a Time.
-5. Use the names under MY NAMES exactly. Create a project only if I name one, and never make up an area.
-6. A to-do with a deadline is not an Event.
-7. Add " - high", " - medium" or " - low" to a to-do only if I give a priority.
+3. To give a task I already have a day, write its line again with the same place and title, plus the Plan or Due.
+4. In a pasted list, keep every item, in the same order, with [x] and [ ] as I had them. Keep my titles; only fix clear typos.
+5. If the list already has "Time: ...", copy it unchanged. A date with no label, such as "12/28/26, 6:48 PM", is a reminder: on a [ ] item write it as "Due: Dec 28, 2026"; on an [x] item leave it out if there is also a Time.
+6. Use the names under MY NAMES exactly. Create a project only if I name one, and never make up an area.
+7. A to-do with a deadline is not an Event.
+8. Add " - high", " - medium" or " - low" to a to-do only if I give a priority.
 
 EXAMPLE
-Me: finished the PR for Sam on Tuesday, chest at the gym for 50 minutes, watched a movie for 2 hours, went for a hike, lunch was 14 dollars, renew my passport by Jan 10, and I want to go to the gym for an hour tomorrow
+Me: finished the PR for Sam on Tuesday, chest at the gym for 50 minutes, watched a movie for 2 hours, went for a hike, ordered pizza for 27 dollars yesterday, bought a desk lamp on Amazon for 35 and that goes in a new category called Home office, renew my passport by Jan 10, I should sort out my savings at some point, and I want to go to the gym for an hour tomorrow
 You: Is hiking a one-off, or something you will do again?
 Me: one-off
 You:
@@ -218,14 +230,17 @@ You:
 - [x] Life - Gym - chest - 50 min
 - [x] Activity - ${play} > Movie - 2 hours
 - [x] Note - Went for a hike
-- [x] Money - 14 - Food - Lunch
+- [x] Money - 27 - Food - Pizza - Time: ${say(on(-1))}
+- [x] Money - 35 - Home office - Desk lamp from Amazon
 - [ ] Life - ${admin} > Renew passport - Due: Jan 10, ${+now.slice(0, 4) + (now.slice(5) > '01-10' ? 1 : 0)}
-- [ ] Life - Gym - 1 hour - Time: ${tomorrow}
+- [ ] Life - ${admin} > Sort out savings
+- [ ] Life - Gym - 1 hour - Plan: ${tomorrow}
 
 MY NAMES
 Projects: ${or(names('project'), 'none yet')}
 Open tasks: ${or(open.map(i => (pr(i.project) ? `${pr(i.project)} > ${i.title}` : i.title)), 'none yet')}
+Open to-dos: ${or(blocks(['area', 'todo']).flatMap(({ b }) => S.items.filter(i => i.kind === 'todo' && !isTask(i) && !i.done && i.block === b.id).map(i => `${b.title} > ${i.title}`)), 'none yet')}
 Life areas: ${or(areas, 'none yet')}
 Activities: ${acts.map(([a, l]) => `${a}: ${l.join(', ')}`).join('; ') || 'none yet'}
-Spending categories: ${catsOf(S).join(', ')}, or a new one if none fits${trackers.length ? `\nTrackers: ${trackers.map(({ t, b }) => `${t.name} > ${b.title}`).join(', ')}` : ''}${bills.length ? `\nBills: ${bills.join(', ')}` : ''}`;
+Spending categories: ${catsOf(S).join(', ')}${trackers.length ? `\nTrackers: ${trackers.map(({ t, b }) => `${t.name} > ${b.title}`).join(', ')}` : ''}${bills.length ? `\nBills: ${bills.join(', ')}` : ''}`;
 }
