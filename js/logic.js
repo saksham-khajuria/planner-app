@@ -23,7 +23,7 @@ export const uid = () => Date.now().toString(36) + Math.random().toString(36).sl
 /* ---------- rhythms ---------- */
 export const periodStart = (per, date) => (per === 'week' ? monday(date) : monthOf(date) + '-01');
 export const nextPeriod = (per, date) => (per === 'week' ? addDays(monday(date), 7) : addMonths(monthOf(date), 1) + '-01');
-export const didDates = (S, id) => [...new Set(S.entries.filter(e => e.kind === 'did' && e.ref === id).map(e => e.date))].sort();
+export const didDates = (S, id) => [...new Set(S.entries.filter(e => e.kind === 'did' && e.itemId === id).map(e => e.date))].sort();
 
 // The day a rhythm is next due, given the dates it was done. null means never done: due now.
 export function nextDue(r, dates) {
@@ -51,12 +51,12 @@ export const rhythmText = r => r.per === 'days' ? (r.n === 1 ? 'every day' : `ev
 export const PRI = ['', 'low', 'medium', 'high'];
 export const byTodo = (a, b) => (!!a.done - !!b.done) || (a.due || '9').localeCompare(b.due || '9') || (b.pri || 0) - (a.pri || 0);
 export function todoOn(x, date, now) {
-  if (x.done) return x.done === date && !!x.due && x.due <= date || x.due === date && x.done <= date;
-  return !!x.due && (x.due === date || (date === now && x.due < date));
+  if (!x.due) return false;
+  return x.due === date || (x.due < date && (x.done ? x.done === date : date === now));
 }
 
 /* ---------- day score ---------- */
-const itemOf = (S, x) => ({ key: x.id, kind: 'todo', title: x.title, on: !!x.done, a: 'todo', x: x.id, due: x.due });
+const itemOf = (S, x) => ({ key: x.id, kind: 'todo', title: x.title, on: !!x.done, a: 'todo', x: x.id, due: x.due, done: x.done, note: x.note });
 export const countFor = (S, ref, date) => S.entries.find(e => e.kind === 'count' && e.ref === ref && e.date === date)?.n || 0;
 export const rateFor = (S, ref, date) => S.entries.find(e => e.kind === 'rate' && e.ref === ref && e.date === date)?.n || 0;
 export const trackOn = (S, ref, date) => S.entries.some(e => e.kind === 'track' && e.ref === ref && e.date === date);
@@ -86,14 +86,15 @@ export function tabItems(S, tab, date, now) {
 }
 // New days start from the template; past days show only what was saved.
 export const scheduleFor = (S, date, now) => S.days[date]?.schedule || (date < now ? [] : S.template.map(t => ({ ...t, done: false })));
+export const eventsOn = (S, date) => S.items.filter(x => x.kind === 'event' && x.date === date);
 export function scoreGroups(S, date, now) {
   const seen = new Set();
   const out = S.tabs.map(t => {
     const items = tabItems(S, t, date, now).filter(i => !seen.has(i.key) && seen.add(i.key));
     return { name: t.name, color: t.color, done: items.filter(i => i.on).length, all: items.length };
   }).filter(g => g.all);
-  const sched = scheduleFor(S, date, now);
-  if (sched.length) out.push({ name: 'Schedule', color: 'sage', done: sched.filter(s => s.done).length, all: sched.length });
+  const sched = [...scheduleFor(S, date, now), ...eventsOn(S, date)];
+  if (sched.length) out.push({ name: 'Schedule', color: 'slate', done: sched.filter(s => s.done).length, all: sched.length });
   return out;
 }
 export const scoreOf = groups => { const all = groups.reduce((a, g) => a + g.all, 0); return all ? pct(groups.reduce((a, g) => a + g.done, 0), all) : null; };
@@ -104,6 +105,36 @@ export function saveScore(S, date, now) {
   if (date === now && S.template.length && !S.days[now]?.schedule) (S.days[now] ??= {}).schedule = scheduleFor(S, now, now);
   const g = scoreGroups(S, date, now);
   if (g.length || S.days[date]) (S.days[date] ??= {}).score = g;
+}
+
+// Recording something on an earlier day can change what was due after it, so those days are scored again.
+export const scoredSince = (S, date, now) => [date, ...Object.keys(S.days).filter(d => d > date && d <= now && S.days[d].score)];
+
+/* ---------- history ---------- */
+// Everything finished or logged on a date, whichever screen it came from.
+export function doneOn(S, date) {
+  const item = id => S.items.find(x => x.id === id), block = id => S.tabs.flatMap(t => t.blocks).find(b => b.id === id), out = [];
+  for (const x of S.items) if ((x.kind === 'todo' || x.kind === 'event') && x.done === date) out.push({ kind: x.kind, id: x.id, title: x.title, sub: x.kind === 'event' ? 'Event' : 'Task', note: x.note });
+  for (const s of S.days[date]?.schedule || []) if (s.done) out.push({ kind: 'slot', id: s.id, title: s.title, sub: 'Time block' });
+  const es = S.entries.filter(e => e.date === date), of = k => es.filter(e => e.kind === k);
+  for (const e of of('did')) if (item(e.itemId)) out.push({ kind: 'did', id: e.id, title: item(e.itemId).title, sub: 'Activity', note: e.note, mins: e.mins });
+  const n = of('session').length; if (n) out.push({ kind: 'session', id: '', title: `${n} focus session${n > 1 ? 's' : ''}`, sub: `${of('session').reduce((a, e) => a + e.mins, 0)} min`, note: [...new Set(of('session').map(e => e.label).filter(Boolean))].join(', ') });
+  for (const k of ['count', 'rate', 'track']) for (const e of of(k)) if (block(e.ref)) out.push({ kind: k, id: e.ref, title: block(e.ref).title, sub: k === 'count' ? `${e.n} of ${block(e.ref).goal}` : k === 'rate' ? `${e.n} of 5` : 'Marked' });
+  for (const e of of('expense')) out.push({ kind: 'expense', id: e.id, title: e.title, sub: e.cat, amount: e.amount });
+  for (const e of of('paid')) out.push({ kind: 'paid', id: e.ref, title: e.title, sub: 'Bill paid', amount: e.amount });
+  for (const x of S.items) if (x.kind === 'note' && x.date === date) out.push({ kind: 'note', id: x.id, title: x.text, sub: 'Note' });
+  return out;
+}
+// How often a rhythm was done against its target, for the week starting on `mon`.
+export function tally(r, dates, mon) {
+  const end = addDays(mon, 6), within = from => dates.filter(d => d >= from && d <= end).length;
+  if (r.per === 'week') return { n: within(mon), of: r.n, span: '' };
+  if (r.per === 'month') return { n: dates.filter(d => monthOf(d) === monthOf(end) && d <= end).length, of: r.n, span: 'this month' };
+  return r.n <= 7 ? { n: within(mon), of: Math.floor(7 / r.n), span: '' } : { n: within(addDays(end, 1 - r.n)), of: 1, span: `in ${r.n} days` };
+}
+export function markers(S, date) {
+  const l = onDay(S, date);
+  return { events: l.filter(x => x.kind === 'event' || x.kind === 'goal').length, tasks: l.filter(x => x.kind === 'todo' || x.kind === 'bill').length, did: new Set(S.entries.filter(e => e.kind === 'did' && e.date === date).map(e => e.itemId)).size };
 }
 
 /* ---------- chart data ---------- */

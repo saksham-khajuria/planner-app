@@ -31,7 +31,7 @@ const amount = s => { const v = String(s ?? '').replace(/[$€£₹,\s]/g, ''); 
 const whole = (s, hi, what) => { if (!/^\d+$/.test(s ?? '') || +s < 1 || +s > hi) fail(`${what} must be a number from 1 to ${hi}`); return +s; };
 const need = (s, what) => s || fail(`Missing ${what}`);
 const listBlocks = S => S.tabs.flatMap(t => t.blocks).filter(b => ['todo', 'area'].includes(b.type));
-const newTodo = o => ({ id: uid(), kind: 'todo', block: '', due: '', pri: 0, done: '', top: '', topAt: 0, ...o });
+const newTodo = o => ({ id: uid(), kind: 'todo', block: '', due: '', pri: 0, done: '', note: '', top: '', topAt: 0, ...o });
 
 const COMMANDS = {
   pomodoro(S, [n, ...p], now) {
@@ -61,7 +61,7 @@ const COMMANDS = {
   },
   did(S, [name, ...p], now) {
     const x = extras(p, ['on', 'mins'], now), r = find(S.items.filter(i => i.kind === 'rhythm'), name, 'activity'), note = x.rest.join(', ');
-    S.entries.push({ id: uid(), kind: 'did', ref: r.id, date: x.date, note, mins: x.mins });
+    S.entries.push({ id: uid(), kind: 'did', itemId: r.id, date: x.date, note, mins: x.mins });
     return [`Did ${r.title}${note ? `: ${note}` : ''}${x.mins ? `, ${x.mins} min` : ''}${when(x.date, now)}`, x.date];
   },
   todo(S, [area, title, ...p], now) {
@@ -84,7 +84,7 @@ const COMMANDS = {
     if (!isDate(d)) fail(`"${at || ''}" is not a date like 2026-12-24 11:00`);
     const tm = time && time.padStart(5, '0'); if (tm && !isTime(tm)) fail(`"${time}" is not a time like 11:00`);
     const c = (cat || 'personal').toLowerCase(); if (!['work', 'personal'].includes(c)) fail('The category must be work or personal');
-    S.items.push({ id: uid(), kind: 'event', title, date: d, time: tm, cat: c, block: '' }); return [`Event ${d}${tm ? ' ' + tm : ''}: ${title} (${c})`];
+    S.items.push({ id: uid(), kind: 'event', title, date: d, time: tm, cat: c, block: '', done: '', note: '' }); return [`Event ${d}${tm ? ' ' + tm : ''}: ${title} (${c})`];
   },
   next(S, p, now) { const text = need(p.join(' | '), 'next step'); S.next = { text, date: now }; return [`Next step: ${text}`]; },
   note(S, p, now) { const text = need(p.join(' | '), 'note text'); if (!S.tabs.some(t => t.blocks.some(b => b.type === 'notes'))) fail('Add a Notes block to a tab first'); S.items.push({ id: uid(), kind: 'note', block: '', text, date: now }); return [`Note: ${text}`]; },

@@ -1,7 +1,7 @@
 // Shared page helpers: safe HTML, icons, dialogs, messages, and the action tables blocks add to.
 import { S, save, replace } from './db.js';
 import { COLORS } from './state.js';
-import { toDate, today, uid } from './logic.js';
+import { toDate, today, uid, scoredSince } from './logic.js';
 
 /* html`...` escapes every value unless it is itself html`...`, so typed or imported text can never become markup. */
 class Safe { constructor(s) { this.s = s; } toString() { return this.s; } }
@@ -33,50 +33,56 @@ export const time = t => { if (!t) return ''; const [h, m] = t.split(':'); retur
 export const cash = n => { try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: S.settings.currency }).format(n); } catch { return n.toFixed(2); } };
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-export const ui = { tab: 'today', sel: today(), month: today().slice(0, 7), calMonth: today().slice(0, 7), calView: 'month', enter: true };
+export const ui = { tab: 'today', sel: today(), month: today().slice(0, 7), calMonth: today().slice(0, 7), calView: 'month', enter: true, grid: '', type: 'task', list: '' };
 export const A = {}, F = {};          // actions for taps, and for submitted forms
 export const BLOCKS = {};             // block type -> { name, desc, render, stat }
 let draw = () => {};
 export const onRender = f => { draw = f; };
 export const render = () => draw();
-export function commit(...dates) { save(...dates); hush(); draw(); }
+export function commit(...dates) { save(...dates.filter(Boolean)); hush(); draw(); }
+export const since = d => scoredSince(S, d, today());
 
 let timer;
 export const hush = () => { clearTimeout(timer); $('#toast').className = ''; };
-export function toast(msg, label, fn, ms = 6000) {
-  const t = $('#toast'); t.innerHTML = html`<span>${msg}</span>${label ? html`<button type="button">${label}</button>` : ''}`;
-  if (label) t.querySelector('button').onclick = () => { hush(); fn(); };
+export function toast(msg, label, fn, ms = 6000, also) {
+  const t = $('#toast'), acts = [...(also ? [also] : []), ...(label ? [[label, fn]] : [])]; t.innerHTML = html`<span>${msg}</span>${acts.map(([l]) => html`<button type="button">${l}</button>`)}`;
+  t.querySelectorAll('button').forEach((b, i) => { b.onclick = () => { hush(); acts[i][1](); }; });
   t.className = 'on'; clearTimeout(timer); if (ms) timer = setTimeout(hush, ms);
 }
-// Make a change that can be taken back until the next change.
-export function undoable(msg, fn, ...dates) {
+// Make a change that can be taken back until the next change. `also` adds a second button, as [label, action].
+export function undoable(msg, fn, dates = [], also) {
   const before = structuredClone(S); fn(); commit(...dates);
-  toast(msg, 'Undo', () => { before.rev = S.rev; replace(before); commit(...dates); });
+  toast(msg, 'Undo', () => { before.rev = S.rev; replace(before); commit(...dates); }, 6000, also);
 }
 
 /* ---------- dialogs ---------- */
-let onSubmit = null;
+let onSubmit = null, live = null, wait; // live: an edit form that saves while you type
 const dlg = () => $('#dlg');
 export function show(title, body) {
-  const d = dlg(); onSubmit = null;
+  const d = dlg(); flush(); onSubmit = live = null;
   d.innerHTML = html`<div class="ch"><h2 id="dlg-title">${title}</h2>${ib('x', 'Close', 'close')}</div>${body}`;
   if (!d.open) d.showModal(); d.scrollTop = 0;
 }
-export const close = () => { onSubmit = null; if (dlg().open) dlg().close(); };
+export const flush = () => { if (!wait) return; clearTimeout(wait); wait = 0; const f = $('#dlg form'); if (live && f) live(values(f)); };
+export const typed = () => { if (!live) return; clearTimeout(wait); wait = setTimeout(flush, 350); };
+export const close = () => { flush(); onSubmit = live = null; if (dlg().open) dlg().close(); };
 A.close = close;
 const field = f => {
   if (f.type === 'check') return html`<label class="chk"><input type="checkbox" name="${f.name}" ${f.value ? html`checked` : ''}>${f.label}</label>`;
   if (f.type === 'icons' || f.type === 'colors') return html`<fieldset class="pick"><legend>${f.label}</legend>${f.options.map(o => html`<label><input type="radio" name="${f.name}" value="${o}" aria-label="${o}" ${o === f.value ? html`checked` : ''}>${f.type === 'icons' ? html`<span>${icon(o)}</span>` : html`<span class="sw" style="${col(o)}"></span>`}</label>`)}</fieldset>`;
   if (f.type === 'select') return html`<label>${f.label}<select class="fi" name="${f.name}">${f.options.map(([v, l]) => html`<option value="${v}" ${String(v) === String(f.value) ? html`selected` : ''}>${l}</option>`)}</select></label>`;
   if (f.type === 'area') return html`<label>${f.label}<textarea class="fi" name="${f.name}" ${f.required ? html`required` : ''}>${'\n' + (f.value ?? '')}</textarea></label>`;
-  return html`<label>${f.label}<input class="fi" name="${f.name}" type="${f.type || 'text'}" value="${f.value ?? ''}" ${f.required ? html`required` : ''} ${f.min !== undefined ? html`min="${f.min}"` : ''} ${f.max !== undefined ? html`max="${f.max}"` : ''} ${f.step ? html`step="${f.step}" inputmode="decimal"` : f.type === 'number' ? html`inputmode="numeric"` : ''} maxlength="300" autocomplete="off"></label>`;
+  return html`<label>${f.label}<input class="fi" name="${f.name}" type="${f.type || 'text'}" value="${f.value ?? ''}" ${f.required ? html`required` : ''} ${f.min !== undefined ? html`min="${f.min}"` : ''} ${f.max !== undefined ? html`max="${f.max}"` : ''} ${f.step ? html`step="${f.step}" inputmode="decimal"` : f.type === 'number' ? html`inputmode="numeric"` : ''} maxlength="300" autocomplete="off" ${f.focus ? html`autofocus` : ''}></label>`;
 };
 export const fields = list => html`<div class="ff">${list.map(field)}</div>`;
-export function form(title, list, save, { del, extra = '', ok = 'Save' } = {}) {
-  show(title, html`<form data-f="dialog">${fields(list)}${extra}<div class="fa">${del ? html`<button type="button" class="btn d" data-a="dlgDelete">Delete</button>` : ''}<button class="btn p">${ok}</button></div></form>`);
-  onSubmit = save; A.dlgDelete = () => { close(); del(); };
+export function form(title, list, save, { del, extra = '', ok = 'Add', edit = false } = {}) {
+  show(title, html`<form data-f="dialog">${fields(list)}${extra}<div class="fa">${del ? html`<button type="button" class="btn d" data-a="dlgDelete">Delete</button>` : ''}<button class="btn p">${edit ? 'Done' : ok}</button></div></form>`);
+  if (edit) live = save; else onSubmit = save;
+  A.dlgDelete = () => { clearTimeout(wait); wait = 0; close(); del(); };
 }
-F.dialog = v => { const f = onSubmit; if (f && f(v) !== false) close(); };
+// Editing something that exists: every change is saved as it is made.
+export const edit = (title, list, save, o = {}) => form(title, list, save, { ...o, edit: true });
+F.dialog = v => { if (live) { clearTimeout(wait); wait = 0; live(v); return close(); } const f = onSubmit; if (f && f(v) !== false) close(); };
 export function ask(title, text, yes, fn) {
   show(title, html`<p class="mut">${text}</p><div class="fa"><button class="btn" data-a="close">Cancel</button><button class="btn p" data-a="askYes">${yes}</button></div>`);
   A.askYes = () => { close(); fn(); };

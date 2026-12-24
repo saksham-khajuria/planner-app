@@ -4,8 +4,8 @@ import * as L from '../js/logic.js';
 import { blank, block, tidy, TEMPLATES } from '../js/state.js';
 
 const eq = assert.deepEqual;
-const did = (S, ref, ...dates) => dates.forEach(date => S.entries.push({ id: L.uid(), kind: 'did', ref, date, note: '', mins: 0 }));
-const todo = o => ({ id: L.uid(), kind: 'todo', title: 'x', block: '', due: '', pri: 0, done: '', top: '', topAt: 0, ...o });
+const did = (S, ref, ...dates) => dates.forEach(date => S.entries.push({ id: L.uid(), kind: 'did', itemId: ref, date, note: '', mins: 0 }));
+const todo = o => ({ id: L.uid(), kind: 'todo', title: 'x', block: '', due: '', pri: 0, done: '', note: '', top: '', topAt: 0, ...o });
 
 test('dates cross daylight saving, months and years', () => {
   eq(L.addDays('2026-03-07', 2), '2026-03-09'); eq(L.addDays('2026-10-31', 2), '2026-11-02');
@@ -33,24 +33,25 @@ test('due-on looks only at earlier days, and marks a future day once', () => {
   eq(L.dueOn(r, d, '2026-12-26', now), true); eq(L.dueOn(r, d, '2026-12-27', now), false);
   eq(L.dueOn(r, [], '2026-11-30', now), false);
 });
-test('day score counts top 3, rhythms, dated to-dos and schedule; not events; no double count', () => {
+test('day score counts top 3, rhythms, dated to-dos, schedule and events; no double count', () => {
   const S = blank(), now = '2026-12-23'; S.started = '2026-12-01';
   eq(L.scoreOf(L.dayGroups(S, now, now)), null);
-  const fit = S.tabs.find(t => t.id === 'life').blocks[0];
+  const fit = S.tabs.find(t => t.id === 'life').blocks.find(b => b.type === 'area');
   S.items.push(todo({ project: 'p', due: now, top: now, done: now }), todo({ project: 'p', due: '2026-12-20' }), todo({ project: 'p' }),
     { id: 'gym', kind: 'rhythm', title: 'Gym', per: 'week', n: 3, block: fit.id, from: '' }, { id: 'e', kind: 'event', title: 'E', date: now, time: '', cat: 'work', block: '' });
   S.days[now] = { schedule: [{ id: 's', time: '09:00', title: 'Plan', done: true }] };
   const g = L.dayGroups(S, now, now);
-  eq(g.map(x => [x.name, x.done, x.all]), [['Work', 1, 2], ['Life', 0, 1], ['Schedule', 1, 1]]);
-  eq(L.scoreOf(g), 50);
-  did(S, 'gym', now); eq(L.scoreOf(L.dayGroups(S, now, now)), 75);
+  eq(g.map(x => [x.name, x.done, x.all]), [['Work', 1, 2], ['Life', 0, 1], ['Schedule', 1, 2]]);
+  eq(L.scoreOf(g), 40);
+  did(S, 'gym', now); eq(L.scoreOf(L.dayGroups(S, now, now)), 60);
+  S.items.find(x => x.id === 'e').done = now; eq(L.scoreOf(L.dayGroups(S, now, now)), 80);
 });
 test('past scores stay as saved, and overdue items follow today', () => {
   const S = blank(); S.started = '2026-12-01'; const t = todo({ project: 'p', due: '2026-12-22' }); S.items.push(t);
   L.saveScore(S, '2026-12-22', '2026-12-22'); S.items = [];
   eq(L.scoreOf(L.dayGroups(S, '2026-12-22', '2026-12-23')), 0);
   eq(L.todoOn(t, '2026-12-23', '2026-12-23'), true); eq(L.todoOn(t, '2026-12-24', '2026-12-23'), false);
-  t.done = '2026-12-23'; eq(L.todoOn(t, '2026-12-23', '2026-12-23'), true); eq(L.todoOn(t, '2026-12-22', '2026-12-23'), false);
+  t.done = '2026-12-23'; eq(L.todoOn(t, '2026-12-23', '2026-12-23'), true); eq(L.todoOn(t, '2026-12-22', '2026-12-23'), true);
 });
 test('custom blocks count only when shown on Today', () => {
   const S = blank(), now = L.today(), b = block('counter', 'Water', { goal: 3 });
@@ -94,4 +95,37 @@ test('undo restores edits, removes additions, keeps later work', () => {
 test('calendar gathers dated items', () => {
   const S = blank(), d = '2026-12-31'; S.items.push(todo({ due: d }), { id: 'e', kind: 'event', title: 'E', date: d, time: '08:00', cat: 'work' }, { id: 'b', kind: 'bill', title: 'Rent', day: 31, amount: 1, from: '2026-12' });
   eq(L.onDay(S, d).length, 3); eq(L.onDay(S, '2026-11-30').length, 0);
+});
+
+test('records give last done and next due, including on past dates', () => {
+  const S = blank(), r = { id: 'gym', kind: 'rhythm', title: 'Gym', per: 'week', n: 3, block: 'b', from: '' }; S.items.push(r);
+  did(S, 'gym', '2026-12-30'); eq(L.nextDue(r, L.didDates(S, 'gym')), '2027-01-01');
+  did(S, 'gym', '2026-12-28', '2026-12-29'); eq(L.didDates(S, 'gym').at(-1), '2026-12-30'); eq(L.nextDue(r, L.didDates(S, 'gym')), '2027-01-04');
+  eq('lastDone' in r, false);
+});
+test('tracker counts against weekly, monthly and every-N-days targets', () => {
+  const d = ['2026-12-19', '2026-12-28', '2026-12-29', '2027-01-02'];
+  eq(L.tally({ per: 'week', n: 3 }, d, '2026-12-28'), { n: 3, of: 3, span: '' });
+  eq(L.tally({ per: 'week', n: 3 }, d, '2026-12-14').n, 1);
+  eq(L.tally({ per: 'month', n: 2 }, d, '2026-12-28').n, 1); eq(L.tally({ per: 'month', n: 2 }, d, '2026-12-14').n, 1);
+  eq(L.tally({ per: 'days', n: 10 }, d, '2026-12-21'), { n: 1, of: 1, span: 'in 10 days' }); eq(L.tally({ per: 'days', n: 2 }, d, '2026-12-28').of, 3);
+});
+test('done this day gathers ticks, activities, sessions and logs for that date only', () => {
+  const S = blank(), d = '2026-12-29', w = block('counter', 'Water'); S.tabs[3].blocks.push(w);
+  S.items.push(todo({ title: 'T', done: d }), todo({ done: '2026-12-30' }), { id: 'gym', kind: 'rhythm', title: 'Gym' }, { id: 'e', kind: 'event', title: 'E', date: d, done: d, time: '' }, { id: 'n', kind: 'note', text: 'N', date: d });
+  S.days[d] = { schedule: [{ id: 's', title: 'B', time: '', done: true }, { id: 's2', title: 'C', time: '', done: false }] };
+  S.entries.push({ id: '1', kind: 'did', itemId: 'gym', date: d, note: 'legs', mins: 45 }, { id: '2', kind: 'session', date: d, mins: 25, label: 'Work' }, { id: '3', kind: 'session', date: d, mins: 25, label: 'Work' }, { id: '4', kind: 'count', ref: w.id, date: d, n: 3 }, { id: '5', kind: 'expense', date: d, title: 'Lunch', cat: 'Food', amount: 12 });
+  eq(L.doneOn(S, d).map(x => x.kind), ['todo', 'event', 'slot', 'did', 'session', 'count', 'expense', 'note']);
+  eq(L.doneOn(S, d).find(x => x.kind === 'did').note, 'legs'); eq(L.markers(S, d), { events: 1, tasks: 0, did: 1 });
+});
+test('version 1 data upgrades without losing anything', () => {
+  const old = JSON.parse(JSON.stringify(blank())); old.v = 1;
+  const T = types => types.map(type => ({ id: type + '1', type, title: type === 'due' ? 'Due today' : 'x', today: false }));
+  old.tabs[0].blocks = T(['summary', 'week', 'cards', 'due', 'schedule', 'coming', 'notes']); old.tabs[3].blocks = old.tabs[3].blocks.slice(1);
+  old.entries = [{ id: 'd', kind: 'did', date: '2026-12-28', ref: 'gym', note: 'legs', mins: 45 }];
+  old.items = [{ id: 'gym', kind: 'rhythm', title: 'Gym', per: 'week', n: 3, block: old.tabs[3].blocks[0].id, from: '2026-12-24' }];
+  const S = tidy(old); eq(S.v, 2); eq(S.entries[0].itemId, 'gym'); eq(L.didDates(S, 'gym'), ['2026-12-28']);
+  eq(S.tabs[0].blocks.map(b => b.type), ['summary', 'week', 'top3', 'schedule', 'due', 'didrow', 'cards', 'donelist', 'coming', 'grid', 'notes']);
+  eq([S.tabs[0].blocks[1].id, S.tabs[3].blocks[0].type, S.tabs[3].blocks.length], ['week1', 'grid', 5]); eq(tidy(S), S);
+  old.tabs[0].blocks = T(['notes', 'due', 'summary']); eq(tidy(old).tabs[0].blocks.slice(0, 3).map(b => b.type), ['notes', 'due', 'summary']);
 });

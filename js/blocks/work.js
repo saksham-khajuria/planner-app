@@ -1,5 +1,5 @@
 import { S } from '../db.js';
-import { html, A, F, $, BLOCKS, card, check, ib, icon, empty, addForm, commit, undoable, form, item, add, ui, md, col, fmt, short } from '../ui.js';
+import { html, A, F, $, BLOCKS, card, check, ib, icon, empty, addForm, commit, undoable, edit, item, add, ui, md, col, fmt, short } from '../ui.js';
 import { bar, bars, ring } from '../charts.js';
 import { today, topFor, pct, lastDays, timerLeft, settleTimer } from '../logic.js';
 import { todoList, newTodo } from './todo.js';
@@ -7,10 +7,10 @@ import { todoList, newTodo } from './todo.js';
 BLOCKS.next = { name: 'Next step', desc: 'One line for tomorrow-you', render: b => card(b, html`${S.next ? html`<p class="note" style="font-size:17px">${S.next.text}</p><p class="mut sm">Saved ${S.next.date === today() ? 'today' : md(S.next.date)}</p>` : html`<p class="mut">Before you stop for the day, write the next small step.</p>`}${addForm('next', b.id, S.next ? 'Replace with a new next step' : 'Next: …')}`) };
 F.next = v => { if (v.title) { S.next = { text: v.title, date: today() }; commit(); return true; } };
 
-BLOCKS.top3 = { name: 'Top 3', desc: 'Up to three tasks for the day', render: b => {
+BLOCKS.top3 = { name: 'Top 3', desc: 'Up to three tasks for the day', render: (b, t) => {
   const l = topFor(S, ui.sel);
   return card(b, html`<ol class="top3">${[0, 1, 2].map(i => { const x = l[i]; return x ? html`<li class="row ${x.done ? 'done' : ''}"><span class="n">${i + 1}</span>${check(x.done, 'todo', x.id, x.title)}<button class="t" data-a="editTodo" data-x="${x.id}"><span class="tx">${x.title}</span></button>${ib('x', `Remove ${x.title} from top 3`, 'star', x.id)}</li>` : ''; })}</ol>
-    ${l.length ? bar(pct(l.filter(x => x.done).length, l.length), 'Top 3') : ''}${l.length < 3 ? html`${addForm('top', b.id, `Priority ${l.length + 1}`)}<p class="mut sm" style="margin-top:8px">Or tap the star on a task below.</p>` : ''}`);
+    ${l.length ? bar(pct(l.filter(x => x.done).length, l.length), 'Top 3') : ''}${l.length < 3 ? html`${addForm('top', b.id, `Priority ${l.length + 1}`)}<p class="mut sm" style="margin-top:8px">Or tap the star on a task${t.id === 'work' ? ' below' : ' in Work'}.</p>` : ''}`);
 } };
 F.top = v => { if (v.title) { newTodo({ title: v.title, project: '', top: ui.sel, topAt: Date.now() }); commit(ui.sel); return true; } };
 
@@ -43,10 +43,10 @@ BLOCKS.timer = { name: 'Focus timer', desc: 'Sessions of 15 to 60 minutes', rend
 /* projects */
 F.project = v => { if (v.title) { add({ kind: 'project', title: v.title }); commit(); return true; } };
 F.ptask = (v, id) => { if (v.title) { newTodo({ title: v.title, project: id }); commit(); return true; } };
-A.editProject = id => { const p = item(id), n = S.items.filter(x => x.project === id).length; form('Edit project', [{ name: 'title', label: 'Name', value: p.title, required: true }], v => { if (!v.title) return false; p.title = v.title; commit(); }, { del: () => undoable(n ? 'Project deleted. Its tasks moved to No project.' : 'Project deleted', () => { S.items = S.items.filter(i => i !== p); S.items.forEach(i => { if (i.project === id) i.project = ''; }); }) }); };
+A.editProject = id => { const p = item(id), n = S.items.filter(x => x.project === id).length; edit('Edit project', [{ name: 'title', label: 'Name', value: p.title, required: true }], v => { if (!v.title) return false; p.title = v.title; commit(); }, { del: () => undoable(n ? 'Project deleted. Its tasks moved to No project.' : 'Project deleted', () => { S.items = S.items.filter(i => i !== p); S.items.forEach(i => { if (i.project === id) i.project = ''; }); }) }); };
 BLOCKS.projects = { name: 'Projects', desc: 'Work projects with their own tasks', render: b => {
   const ps = S.items.filter(x => x.kind === 'project'), ids = new Set(ps.map(p => p.id)), tasks = S.items.filter(x => x.kind === 'todo' && x.project !== undefined), loose = tasks.filter(x => !ids.has(x.project));
-  return html`${card(b, html`${ps.length ? '' : empty('Add your first project.')}${addForm('project', b.id, 'New project')}`)}${[...ps, ...(loose.length ? [{ id: '', title: 'No project' }] : [])].map(p => {
+  return html`${card(b, html`${ps.length ? '' : empty('No projects yet. Name your first one.')}${addForm('project', b.id, 'New project')}`)}${[...ps, ...(loose.length ? [{ id: '', title: 'No project' }] : [])].map(p => {
     const l = p.id ? tasks.filter(x => x.project === p.id) : loose, n = l.filter(x => x.done).length;
     return html`<section class="card"><div class="ch"><h2>${p.title}</h2><span class="nav"><span class="mut sm num">${n} of ${l.length}</span>${p.id ? ib('edit', `Edit ${p.title}`, 'editProject', p.id) : ''}</span></div>${bar(pct(n, l.length), p.title)}${todoList(l, 'p' + p.id, true)}${addForm('ptask', p.id, 'Add a task')}</section>`;
   })}`;

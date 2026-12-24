@@ -5,8 +5,10 @@ import { TEMPLATES, ICONS, COLORS, GENERAL, SPECIAL, CAN_TODAY, block } from './
 import { today, addDays, uid } from './logic.js';
 
 export const current = () => S.tabs.find(t => t.id === ui.tab) || S.tabs[0];
-export const tabRow = () => html`<nav aria-label="Tabs">${S.tabs.map(t => html`<button data-a="tab" data-x="${t.id}" ${t === current() ? html`aria-current="page"` : ''}>${icon(t.icon)}${t.name}</button>`)}<button class="plus" data-a="newTab" aria-label="Add a tab">${icon('plus')}</button></nav>`;
+export const tabRow = () => html`${S.tabs.map(t => html`<button data-a="tab" data-x="${t.id}" ${t === current() ? html`aria-current="page"` : ''}>${icon(t.icon)}<span>${t.name}</span></button>`)}<button data-a="newTab">${icon('plus')}<span>New tab</span></button>`;
 A.tab = id => { ui.tab = id; ui.enter = true; render(); scrollTo(0, 0); };
+// Open a tab at one of its blocks.
+A.openAt = x => { const [id, b] = x.split('|'); A.tab(id); const el = b && $(`[data-b="${CSS.escape(b)}"]`); if (el) scrollTo(0, el.getBoundingClientRect().top + scrollY - $('#head').offsetHeight - 8); };
 
 function heading(t) {
   const edit = ib('edit', `Edit ${t.name} tab`, 'editTab', t.id);
@@ -16,10 +18,13 @@ function heading(t) {
     : html`<div class="nav">${ib('l', 'Previous day', 'day', addDays(ui.sel, -1))}<b>${ui.sel === today() ? 'Today' : short(ui.sel)}</b>${ib('r', 'Next day', 'day', addDays(ui.sel, 1))}${ui.sel !== today() ? html`<button class="btn" data-a="day" data-x="${today()}">Today</button>` : ''}</div>`;
   return html`<div class="th"><div class="r"><h1>${t.name}</h1>${edit}</div>${nav}</div>`;
 }
+const tint = id => S.tabs.find(t => t.id === id).color; // a block keeps its home tab's colour on Today
 export function tabView() {
-  const t = current();
-  return html`${heading(t)}${t.blocks.map(b => html`<div style="display:contents;${col(t.color)}">${BLOCKS[b.type].render(b, t)}</div>`)}
-    ${t.blocks.length ? '' : html`<section class="card"><p class="mut">This tab is empty.</p></section>`}
+  const t = current(), list = [...t.blocks];
+  // Looking back at a past day, what was done comes first.
+  if (t.id === 'today' && ui.sel < today()) { const i = list.findIndex(b => b.type === 'donelist'), w = list.findIndex(b => b.type === 'week'); if (i > w + 1) list.splice(w + 1, 0, ...list.splice(i, 1)); }
+  return html`${heading(t)}${list.map(b => html`<div style="display:contents;${col({ top3: tint('work'), grid: tint('life') }[b.type] || t.color)}">${BLOCKS[b.type].render(b, t)}</div>`)}
+    ${t.blocks.length ? '' : html`<section class="card"><p class="mut">Nothing here yet. Tap + Add a block to start.</p></section>`}
     <button class="btn" style="justify-self:center" data-a="${t.id === 'today' ? 'editTab' : 'addBlock'}" data-x="${t.id}">${icon(t.id === 'today' ? 'edit' : 'plus')}${t.id === 'today' ? 'Edit this tab' : 'Add a block'}</button>`;
 }
 
@@ -32,18 +37,20 @@ A.newTab = () => form('New tab', [...look(), { name: 'template', label: 'Start w
 }, { ok: 'Create tab' });
 
 /* Edit tab */
+// Top 3 and Projects always count under Work, so they have no switch when placed on Today.
+const counts = (t, b) => CAN_TODAY.includes(b.type) && !(t.id === 'today' && SPECIAL.includes(b.type));
 const tabOf = id => S.tabs.find(t => t.id === id);
 // Everything stored under a block, so deleting it leaves nothing behind.
 function owned(blocks) {
   const ids = new Set(blocks.map(b => b.id)), items = S.items.filter(x => x.block && ids.has(x.block)); items.forEach(x => ids.add(x.id));
-  return { items, entries: S.entries.filter(e => ids.has(e.ref)) };
+  return { items, entries: S.entries.filter(e => ids.has(e.ref) || ids.has(e.itemId)) };
 }
 const drop = o => { const x = new Set([...o.items, ...o.entries]); S.items = S.items.filter(i => !x.has(i)); S.entries = S.entries.filter(e => !x.has(e)); };
 A.editTab = id => {
   const t = tabOf(id), i = S.tabs.indexOf(t), act = (n, l, a, x, off) => ib(n, l, a, `${id}|${x}`, off);
   show(`Edit ${t.name}`, html`<form data-f="look" data-x="${id}" data-c="look">${fields(look(t))}</form>
     <h3 style="margin-top:18px">Blocks</h3>${t.blocks.map((b, n) => html`<div class="edb"><div class="r"><input class="fi" value="${b.title}" maxlength="60" aria-label="Block name" data-c="blockName" data-x="${id}|${b.id}">${act('up', `Move ${b.title} up`, 'blockUp', b.id, !n)}${act('down', `Move ${b.title} down`, 'blockDown', b.id, n === t.blocks.length - 1)}${act('x', `Remove ${b.title}`, 'blockDel', b.id)}</div>
-      <div class="ff" style="margin:8px 0 0"><span class="mut sm">${BLOCKS[b.type].name}</span>${CAN_TODAY.includes(b.type) ? html`<label class="chk"><input type="checkbox" data-c="blockToday" data-x="${id}|${b.id}" ${b.today ? html`checked` : ''}>Show on Today</label>` : ''}</div></div>`)}
+      <div class="ff" style="margin:8px 0 0"><span class="mut sm">${BLOCKS[b.type].name}</span>${counts(t, b) ? html`<label class="chk"><input type="checkbox" data-c="blockToday" data-x="${id}|${b.id}" ${b.today ? html`checked` : ''}>Show on Today</label>` : ''}</div></div>`)}
     <button class="btn" style="margin-top:12px" data-a="addBlock" data-x="${id}">${icon('plus')}Add a block</button>
     <div class="fa"><button class="btn d" data-a="delTab" data-x="${id}" ${t.builtin ? html`hidden` : ''}>Delete tab</button><button class="btn" data-a="tabMove" data-x="${id}|-1" ${i ? '' : html`disabled`}>Move left</button><button class="btn" data-a="tabMove" data-x="${id}|1" ${i < S.tabs.length - 1 ? '' : html`disabled`}>Move right</button><button class="btn p" data-a="close">Done</button></div>`);
 };
@@ -66,13 +73,13 @@ export const C = {
   blockToday: (el, x) => { const { b } = at(x); b.today = el.checked; commit(); },
 };
 A.addBlock = id => {
-  const t = tabOf(id), have = new Set(S.tabs.flatMap(k => k.blocks).map(b => b.type)), missing = SPECIAL.filter(k => !have.has(k));
+  const t = tabOf(id), have = new Set(t.blocks.map(b => b.type)), missing = SPECIAL.filter(k => !have.has(k));
   const list = types => types.map(k => html`<button class="opt" data-a="pickBlock" data-x="${id}|${k}">${BLOCKS[k].name}<small>${BLOCKS[k].desc}</small></button>`);
-  show(`Add to ${t.name}`, html`${list(GENERAL)}${missing.length ? html`<h3 style="margin-top:18px">Removed from other tabs</h3>${list(missing)}` : ''}`);
+  show(`Add to ${t.name}`, html`${list(GENERAL)}${missing.length ? html`<h3 style="margin-top:18px">Planner blocks</h3>${list(missing)}` : ''}`);
 };
 A.pickBlock = x => {
   const [id, type] = x.split('|'), t = tabOf(id), can = CAN_TODAY.includes(type);
   const put = v => { t.blocks.push(block(type, (v.title || BLOCKS[type].name).slice(0, 60), { today: can && !!v.today, ...(type === 'counter' ? { goal: Math.max(1, +v.goal || 8) } : {}) })); commit(); };
-  if (SPECIAL.includes(type)) { close(); return put({ today: can }); }
+  if (SPECIAL.includes(type)) { close(); return put({ today: can && t.id !== 'today' && !S.tabs.some(k => k.blocks.some(b => b.type === type && b.today)) }); }
   form(`New ${BLOCKS[type].name.toLowerCase()}`, [{ name: 'title', label: 'Name', value: '', required: true }, ...(type === 'counter' ? [{ name: 'goal', label: 'Goal per day', type: 'number', min: 1, max: 100000, value: 8 }] : []), ...(can ? [{ name: 'today', label: 'Show on Today and count in the day score', type: 'check' }] : [])], v => (v.title ? put(v) : false), { ok: 'Add' });
 };

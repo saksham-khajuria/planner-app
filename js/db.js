@@ -31,7 +31,7 @@ export async function load() { const raw = await get('state'); if (raw) S = tidy
 export async function refresh() { await queue; const raw = await get('state'); if (raw && raw.rev > S.rev) { S = tidy(raw); return true; } return false; }
 export function save(...dates) {
   const now = today();
-  for (const d of new Set([now, ...dates])) saveScore(S, d, now);
+  for (const d of new Set([...dates, now])) saveScore(S, d, now);
   S.rev++;
   const copy = structuredClone(S);
   queue = queue.then(() => put('state', copy)).catch(e => onFail(e));

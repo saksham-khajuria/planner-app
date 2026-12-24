@@ -1,57 +1,128 @@
-// The Today and Calendar blocks.
+// The day view (Today tab), the tracker grid and the Calendar. All of them follow one shared date: ui.sel.
 import { S } from '../db.js';
-import { html, A, BLOCKS, card, check, ib, icon, empty, commit, undoable, form, ui, col, fmt, time, md, render } from '../ui.js';
+import { html, $, A, F, BLOCKS, card, check, icon, ib, empty, commit, undoable, form, edit, show, close, values, fields, item, ui, col, fmt, time, md, cash, render, toast } from '../ui.js';
 import { bar, pebbles, weekHead } from '../charts.js';
-import { today, addDays, weekOf, monday, monthOf, addMonths, monthDays, pct, dayGroups, scoreOf, tabItems, scheduleFor, onDay, uid } from '../logic.js';
-import { eventRow, newEvent } from './general.js';
+import { today, addDays, weekOf, monday, monthOf, addMonths, monthDays, pct, dayGroups, scoreOf, tabItems, blockItems, scheduleFor, eventsOn, onDay, doneOn, tally, markers, didDates, rhythmText, uid } from '../logic.js';
+import { newTodo } from './todo.js';
+import { eventRow, newEvent, newEventItem } from './general.js';
 
+const NONE = 'Nothing planned yet. Tap + to add.';
 const score = d => scoreOf(dayGroups(S, d, today()));
-A.day = d => { ui.sel = d; ui.calMonth = monthOf(d); render(); };
+const future = () => ui.sel > today();
+const rhythms = () => S.items.filter(x => x.kind === 'rhythm');
+const ok = (...ds) => ds.filter(d => d && d <= today()); // only days up to today have a score
+A.day = d => { ui.sel = d; ui.grid = ''; ui.calMonth = monthOf(d); render(); };
+A.openDay = d => { ui.sel = d; ui.grid = ''; ui.calMonth = monthOf(d); A.tab('today'); };
 
-BLOCKS.summary = { name: 'Day summary', desc: 'Day score and pebbles', render: () => {
-  const g = dayGroups(S, ui.sel, today()), p = scoreOf(g);
-  return html`<section class="card hero"><h1 class="day">${fmt(ui.sel, { weekday: 'long' })}</h1><p class="mut">${fmt(ui.sel, { month: 'long', day: 'numeric', year: 'numeric' })}</p>
-    <div class="mid">${pebbles(p || 0)}<div class="pc num">${p === null ? html`<span class="mut" style="font:400 15px/1.4 var(--sans);letter-spacing:0;display:block">${ui.sel < today() ? 'Nothing was planned' : 'Nothing planned yet'}</span>` : html`${p}<small>%</small>`}</div></div>
-    <ul class="brk">${g.map(x => html`<li style="${col(x.color)}"><span>${x.name}</span>${bar(pct(x.done, x.all), x.name)}<span class="num">${x.done}/${x.all}</span></li>`)}</ul></section>`;
+BLOCKS.summary = { name: 'Day summary', desc: 'The date, day score and pebbles', render: () => {
+  const g = dayGroups(S, ui.sel, today()), p = scoreOf(g), tab = id => S.tabs.find(t => t.id === id);
+  // Work, Life and Schedule are always listed, even on an empty day.
+  const rows = [...g]; for (const [name, color] of [['Schedule', 'slate'], [tab('life').name, tab('life').color], [tab('work').name, tab('work').color]]) if (!rows.some(x => x.name === name)) rows.unshift({ name, color, done: 0, all: 0 });
+  const order = [tab('work').name, tab('life').name]; rows.sort((a, b) => (order.indexOf(a.name) + 1 || (a.name === 'Schedule' ? 9 : 5)) - (order.indexOf(b.name) + 1 || (b.name === 'Schedule' ? 9 : 5)));
+  return html`<section class="card hero"><h1 class="day">${fmt(ui.sel, { weekday: 'long' })}</h1><p class="mut">${fmt(ui.sel, { month: 'long', day: 'numeric', year: 'numeric' })}${ui.sel === today() ? ' · Today' : ''}</p>
+    <div class="mid">${pebbles(p || 0)}<div class="pc num">${p || 0}<small>%</small></div></div>
+    <ul class="brk">${rows.map(x => html`<li style="${col(x.color)}"><span>${x.name}</span>${bar(pct(x.done, x.all), x.name)}<span class="num">${x.done}/${x.all}</span></li>`)}</ul></section>`;
 } };
 BLOCKS.week = { name: 'Week strip', desc: 'Move between days', render: () => html`<div><div class="week">${weekOf(ui.sel).map(d => { const p = score(d); return html`<button data-a="day" data-x="${d}" aria-pressed="${d === ui.sel}" class="${d === today() ? 'now' : ''}" aria-label="${fmt(d, { weekday: 'long', month: 'long', day: 'numeric' })}${p === null ? '' : `, ${p}%`}">${fmt(d, { weekday: 'short' })}<b class="num">${+d.slice(8)}</b><div class="bar" style="${col('coral')}"><i style="width:${p || 0}%"></i></div></button>`; })}</div>
-  <div class="wnav">${ib('l', 'Previous week', 'day', addDays(ui.sel, -7))}${ui.sel !== today() ? html`<button class="btn" data-a="day" data-x="${today()}">Today</button>` : ''}${ib('r', 'Next week', 'day', addDays(ui.sel, 7))}</div></div>` };
-const shown = () => S.tabs.filter(t => t.blocks.some(b => b.today));
-BLOCKS.cards = { name: 'Area cards', desc: 'A percentage for each area', render: () => html`<div class="pair">${shown().map(t => { const i = tabItems(S, t, ui.sel, today()), n = i.filter(x => x.on).length; return html`<button class="card" data-a="tab" data-x="${t.id}" style="${col(t.color)}"><span class="lab">${t.name}</span><div class="big num" style="margin:6px 0 8px">${i.length ? pct(n, i.length) + '%' : '–'}</div>${bar(pct(n, i.length), t.name)}<p class="mut sm" style="margin-top:8px">${i.length ? `${n} of ${i.length} done` : 'Nothing due'}</p></button>`; })}</div>` };
-BLOCKS.due = { name: 'Due today', desc: 'Everything that needs doing', render: b => {
-  const seen = new Set(), l = shown().flatMap(t => tabItems(S, t, ui.sel, today()).map(i => ({ ...i, color: t.color, tab: t.name }))).filter(i => !seen.has(i.key) && seen.add(i.key)).sort((x, y) => x.on - y.on);
+  <div class="wnav">${ib('l', 'Previous week', 'day', addDays(ui.sel, -7))}<button class="btn" data-a="day" data-x="${today()}" ${ui.sel === today() ? html`disabled` : ''}>Today</button>${ib('r', 'Next week', 'day', addDays(ui.sel, 7))}</div></div>` };
+
+/* what is due */
+const onToday = () => S.tabs.find(t => t.id === 'today').blocks.some(b => b.type === 'top3');
+BLOCKS.due = { name: 'Due', desc: 'Tasks, to-dos and activities due on the day', render: b => {
+  const seen = new Set(), l = S.tabs.flatMap(t => tabItems(S, t, ui.sel, today()).map(i => ({ ...i, color: t.color, tab: t.name }))).filter(i => !seen.has(i.key) && seen.add(i.key));
+  const list = onToday() ? l.filter(i => i.kind !== 'todo' || item(i.x).top !== ui.sel) : l; // the top 3 have their own card
   const step = S.next && ui.sel === today() && S.next.date < today() ? html`<div class="notice" style="margin-bottom:8px;padding:12px 16px"><span><b class="lab">Start here</b><br>${S.next.text}</span></div>` : '';
-  return card({ ...b, title: ui.sel === today() ? b.title : `Due ${md(ui.sel)}` }, html`${step}${l.length ? html`<ul>${l.map(i => html`<li class="row ${i.on ? 'done' : ''}" style="${col(i.color)}">${check(i.on, i.a, i.x, i.title)}<button class="t" data-a="${i.kind === 'todo' ? 'editTodo' : i.kind === 'rhythm' ? 'editRhythm' : i.a}" data-x="${i.x}"><span class="tx">${i.title}</span><small>${i.tab}${i.sub ? ' · ' + i.sub : ''}${i.due && i.due < today() && !i.on ? ` · overdue, ${md(i.due)}` : ''}</small></button></li>`)}</ul>` : empty('Nothing due.')}`, l.length ? html`<span class="mut sm num">${l.filter(i => i.on).length} of ${l.length}</span>` : '');
+  const tick = i => (future() && i.kind !== 'todo' ? html`<span class="ck" style="opacity:.35"></span>` : check(i.on, i.a, i.x, i.title));
+  return card(b, html`${step}${list.length ? html`<ul>${list.map(i => html`<li class="row ${i.on ? 'done' : ''}" style="${col(i.color)}">${tick(i)}<button class="t" data-a="${i.kind === 'todo' ? 'editTodo' : i.kind === 'rhythm' ? 'editRhythm' : i.a}" data-x="${i.x}" ${future() && ['counter', 'rating', 'tracker'].includes(i.kind) ? html`disabled` : ''}><span class="tx">${i.title}</span><small>${i.tab}${i.sub ? ' · ' + i.sub : ''}${i.due && i.due < ui.sel && !i.on ? ` · overdue, ${md(i.due)}` : i.done && i.done !== i.due && i.due === ui.sel ? ` · done ${md(i.done)}` : ''}</small>${i.note ? html`<small class="note">${i.note}</small>` : ''}</button></li>`)}</ul>` : empty(l.length ? 'Nothing else due.' : NONE)}`, list.length ? html`<span class="mut sm num">${list.filter(i => i.on).length} of ${list.length}</span>` : '');
 } };
 
-/* schedule: tickable time blocks, with the day's events alongside */
-const own = () => ((S.days[ui.sel] ??= {}).schedule ??= scheduleFor(S, ui.sel, today()));
-A.slot = id => { const s = own().find(x => x.id === id); s.done = !s.done; commit(ui.sel); };
-const slotForm = (title, s, save, o) => form(title, [{ name: 'title', label: 'What', value: s.title, required: true }, { name: 'time', label: 'Time', type: 'time', value: s.time, required: true }], v => { if (!v.title || !v.time) return false; save({ title: v.title, time: v.time.slice(0, 5) }); commit(ui.sel); }, o);
-A.newSlot = () => slotForm('New time block', { title: '', time: scheduleFor(S, ui.sel, today()).at(-1)?.time || '09:00' }, v => own().push({ id: uid(), done: false, ...v }));
-A.editSlot = id => { const s = own().find(x => x.id === id); slotForm('Edit time block', s, v => Object.assign(s, v), { del: () => undoable('Time block deleted', () => { S.days[ui.sel].schedule = own().filter(x => x.id !== id); }, ui.sel) }); };
-A.template = () => undoable(own().length ? 'New days will start with this schedule' : 'New days will start empty', () => { S.template = own().map(({ time, title }) => ({ id: uid(), time, title })); });
-BLOCKS.schedule = { name: 'Schedule', desc: 'Time blocks and events for the day', render: b => {
-  const slots = scheduleFor(S, ui.sel, today()), ev = S.items.filter(x => x.kind === 'event' && x.date === ui.sel);
-  const l = [...slots, ...ev.map(e => ({ ...e, ev: true }))].sort((x, y) => (x.time || '').localeCompare(y.time || ''));
-  return card(b, html`${l.length ? html`<ul class="tl" style="${col('sage')}">${l.map(s => html`<li class="row ${s.done ? 'done' : ''}"><span class="tm num">${s.time ? time(s.time) : 'All day'}</span>${s.ev ? html`<span style="width:24px;display:grid;place-items:center;${col(s.cat === 'work' ? 'amber' : 'rose')}"><i class="dot"></i></span>` : check(s.done, 'slot', s.id, s.title)}<button class="t" data-a="${s.ev ? 'editEvent' : 'editSlot'}" data-x="${s.id}"><span class="tx">${s.title}</span>${s.ev ? html`<small>Event</small>` : ''}</button></li>`)}</ul>` : empty('No time blocks yet.')}
-    <div class="add"><button class="btn" data-a="newSlot">${icon('plus')}Time block</button>${slots.length || S.template.length ? html`<button class="btn" data-a="template">Use for new days</button>` : ''}</div>`, slots.length ? html`<span class="mut sm num">${slots.filter(s => s.done).length} of ${slots.length}</span>` : '');
+/* one tap to record any activity on the selected day, due or not */
+BLOCKS.didrow = { name: 'I did this', desc: 'One tap to record any activity', render: b => {
+  const l = rhythms();
+  return card(b, future() ? empty('You can record activities once the day arrives.') : l.length ? html`<div class="chips">${l.map(r => { const on = didDates(S, r.id).includes(ui.sel); return html`<button class="chip" data-a="did" data-x="${r.id}" aria-pressed="${on}">${on ? icon('check') : ''}${r.title}</button>`; })}</div>` : html`${empty('No activities yet. Add gym, running or guitar in Life.')}<button class="btn" data-a="tab" data-x="life">Open Life →</button>`);
 } };
+
+/* cards: Work, each Life area, then any tab that shows on Today */
+const cardFor = (name, color, items, to, wide) => { const n = items.filter(x => x.on).length; return html`<section class="card ${wide ? 'wide' : ''}" style="${col(color)}"><div class="ch" style="margin:0"><span class="lab">${name}</span><button class="lk" data-a="openAt" data-x="${to}" aria-label="Open ${name}">Open →</button></div><div class="big num" style="margin:2px 0 8px">${items.length ? pct(n, items.length) + '%' : '–'}</div>${bar(pct(n, items.length), name)}<p class="mut sm" style="margin-top:8px">${items.length ? `${n} of ${items.length} done` : 'Nothing due'}</p></section>`; };
+BLOCKS.cards = { name: 'Area cards', desc: 'Work and each Life area', render: () => html`<div class="pair">${S.tabs.flatMap(t => {
+  if (t.id === 'life') return t.blocks.filter(b => b.type === 'area').map(b => cardFor(b.title, t.color, blockItems(S, b, ui.sel, today()), `${t.id}|${b.id}`));
+  return t.id === 'work' || (t.id !== 'today' && t.blocks.some(b => b.today)) ? [cardFor(t.name, t.color, tabItems(S, t, ui.sel, today()), t.id, t.id === 'work')] : [];
+})}</div>` };
+
+/* schedule: time blocks and events, both tickable */
+const own = () => ((S.days[ui.sel] ??= {}).schedule ??= scheduleFor(S, ui.sel, today()));
+A.slot = id => { const s = scheduleFor(S, ui.sel, today()).find(x => x.id === id); undoable(`${s.title}: ${s.done ? 'not done' : 'done'}`, () => { const x = own().find(k => k.id === id); x.done = !x.done; }, ok(ui.sel)); };
+A.newSlot = () => A.quick('block');
+A.editSlot = id => { const day = ui.sel, s = own().find(x => x.id === id); edit('Edit time block', [{ name: 'title', label: 'What', value: s.title, required: true }, { name: 'time', label: 'Time (optional)', type: 'time', value: s.time }], v => { if (!v.title) return false; s.title = v.title; s.time = v.time.slice(0, 5); commit(...ok(day)); }, { del: () => undoable('Time block deleted', () => { S.days[day].schedule = S.days[day].schedule.filter(x => x.id !== id); }, ok(day)) }); };
+A.template = () => { const l = scheduleFor(S, ui.sel, today()); undoable(l.length ? 'New days will start with these blocks' : 'New days will start empty', () => { S.template = l.map(({ time, title }) => ({ id: uid(), time, title })); }); };
+BLOCKS.schedule = { name: 'Schedule', desc: 'Time blocks and events for the day', render: b => {
+  const slots = scheduleFor(S, ui.sel, today()), l = [...slots, ...eventsOn(S, ui.sel).map(e => ({ ...e, ev: true }))].sort((x, y) => (x.time || '').localeCompare(y.time || ''));
+  return card(b, html`${l.length ? html`<ul class="tl">${l.map(s => html`<li class="row ${s.done ? 'done' : ''}" style="${col(!s.ev ? 'slate' : s.cat === 'work' ? 'amber' : 'rose')}"><span class="tm num">${s.time ? time(s.time) : 'Any time'}</span>${check(s.done, s.ev ? 'event' : 'slot', s.id, s.title)}<button class="t" data-a="${s.ev ? 'editEvent' : 'editSlot'}" data-x="${s.id}"><span class="tx">${s.title}</span>${s.ev ? html`<small>Event${s.note ? ` · ${s.note}` : ''}</small>` : ''}</button></li>`)}</ul>` : empty(NONE)}
+    <div class="add"><button class="btn" data-a="newSlot">${icon('plus')}Time block</button>${slots.length || S.template.length ? html`<button class="btn" data-a="template">Use for new days</button>` : ''}</div>`, l.length ? html`<span class="mut sm num">${l.filter(s => s.done).length} of ${l.length}</span>` : '');
+} };
+
+/* everything recorded on the day */
+const OPEN = { todo: 'editTodo', event: 'editEvent', slot: 'editSlot', did: 'didNote', expense: 'editExpense', paid: 'editBill', note: 'editNote', count: 'editCounter', rate: 'rateAsk', track: 'track' };
+BLOCKS.donelist = { name: 'Done this day', desc: 'Everything finished or logged', render: b => {
+  const l = doneOn(S, ui.sel);
+  return card(b, l.length ? html`<ul>${l.map(x => { const can = OPEN[x.kind] && !(x.kind === 'paid' && !item(x.id)); const body = html`<span class="${x.kind === 'note' ? 'note' : ''}">${x.title}</span><small>${[x.sub, x.mins ? `${x.mins} min` : '', x.amount ? cash(x.amount) : ''].filter(Boolean).join(' · ')}</small>${x.note ? html`<small class="note">${x.note}</small>` : ''}`; return html`<li class="row"><span class="tickd">${icon(x.kind === 'note' ? 'pen' : 'check')}</span>${can ? html`<button class="t" data-a="${OPEN[x.kind]}" data-x="${x.id}">${body}</button>` : html`<span class="t">${body}</span>`}</li>`; })}</ul>` : empty(future() ? 'This day has not happened yet.' : 'Nothing recorded yet. Tick something above, or tap Log.'), l.length ? html`<span class="mut sm num">${l.length}</span>` : '');
+} };
+
 const upcoming = (from, to = '9') => S.items.filter(x => x.kind === 'event' && x.date >= from && x.date <= to).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 const evColor = e => onDay(S, e.date).find(x => x.id === e.id)?.color;
-BLOCKS.coming = { name: 'Coming up', desc: 'The next few events', render: b => { const l = upcoming(ui.sel).slice(0, 5); return card(b, l.length ? html`<ul>${l.map(e => eventRow(e, evColor(e)))}</ul>` : empty('No events coming up.'), html`<button class="btn" data-a="newEvent">${icon('plus')}Event</button>`); } };
+BLOCKS.coming = { name: 'Coming up', desc: 'The next few events, shown only on today', render: b => { if (ui.sel !== today()) return ''; const l = upcoming(addDays(today(), 1)).slice(0, 5); return card(b, l.length ? html`<ul>${l.map(e => eventRow(e, evColor(e)))}</ul>` : empty('No events coming up. Tap + to add one.')); } };
+
+/* tracker: one row per activity, one dot per day, read straight from the records */
+A.gridWeek = n => { ui.grid = addDays(ui.grid || monday(ui.sel), 7 * n); render(); };
+BLOCKS.grid = { name: 'Tracker', desc: 'Activities by day, against their targets', render: b => {
+  const mon = ui.grid || monday(ui.sel), days = weekOf(mon), l = rhythms();
+  return card(b, l.length ? html`<div class="grid"><div class="gd">${weekHead()}</div>${l.map(r => { const dates = didDates(S, r.id), on = new Set(dates), t = tally(r, dates, mon); return html`<div class="gn"><button class="t" data-a="editRhythm" data-x="${r.id}">${r.title}<small>${rhythmText(r)}</small></button><span class="num ${t.n >= t.of ? '' : 'mut'}">${t.n}/${t.of}${t.span ? html`<small class="mut"> ${t.span}</small>` : ''}</span></div><div class="gd">${days.map(d => html`<button class="gdot ${d === today() ? 'now' : ''}" data-a="openDay" data-x="${d}" data-on="${on.has(d) ? 1 : 0}" aria-label="${r.title}, ${fmt(d, { weekday: 'long', month: 'short', day: 'numeric' })}, ${on.has(d) ? 'done' : 'not done'}. Open day"></button>`)}</div>`; })}</div>` : empty('No activities yet. Add one in Life to start tracking.'),
+    html`<div class="nav">${ib('l', 'Earlier week', 'gridWeek', -1)}<b class="sm">${md(days[0])} – ${md(days[6])}</b>${ib('r', 'Later week', 'gridWeek', 1, mon >= monday(today()))}</div>`);
+} };
+
+/* quick add: title and Add are enough; everything else is optional */
+const TYPES = [['task', 'Task'], ['todo', 'To-do'], ['event', 'Event'], ['block', 'Block']];
+const lists = () => S.tabs.flatMap(t => t.blocks.filter(b => ['todo', 'area'].includes(b.type)).map(b => [b.id, `${t.name}: ${b.title}`]));
+function sheet(v = {}) {
+  const t = ui.type, l = lists(), list = l.some(([id]) => id === ui.list) ? ui.list : (l.find(([, n]) => n.endsWith(': Admin')) || l[0])?.[0];
+  const pri = { name: 'pri', label: 'Priority', type: 'select', value: v.pri ?? 0, options: [[0, 'None'], [1, 'Low'], [2, 'Medium'], [3, 'High']] };
+  const date = { name: 'date', label: 'Date', type: 'date', value: v.date || ui.sel }, note = { name: 'note', label: 'Note (optional)', value: v.note }, at = { name: 'time', label: 'Time (optional)', type: 'time', value: v.time };
+  const more = { task: [date, { name: 'project', label: 'Project', type: 'select', value: v.project || '', options: [['', 'No project'], ...S.items.filter(i => i.kind === 'project').map(p => [p.id, p.title])] }, pri, note], todo: [date, { name: 'list', label: 'List', type: 'select', value: list, options: l }, pri, note], event: [date, at, { name: 'cat', label: 'Category', type: 'select', value: v.cat || 'personal', options: [['personal', 'Personal'], ['work', 'Work']] }, note], block: [date, at] }[t];
+  const was = $('#dlg').open;
+  show(`Add to ${ui.sel === today() ? 'today' : fmt(ui.sel, { weekday: 'short', month: 'short', day: 'numeric' })}`, html`<form data-f="quick"><div class="add" style="margin:0 0 12px"><input class="fi" name="title" maxlength="300" value="${v.title ?? ''}" placeholder="${{ task: 'Work task', todo: 'Life to-do', event: 'Event', block: 'Time block' }[t]}" aria-label="Title" autocomplete="off" enterkeyhint="done" required autofocus><button class="btn p">Add</button></div>
+    <div class="seg" role="group" aria-label="Type">${TYPES.filter(([k]) => k !== 'todo' || l.length).map(([k, n]) => html`<button type="button" data-a="quickType" data-x="${k}" aria-pressed="${k === t}">${n}</button>`)}</div>${fields(more)}</form>`);
+  if (was) $('#dlg [name=title]').focus();
+}
+A.quick = t => { if (TYPES.some(([k]) => k === t)) ui.type = t; if (ui.type === 'todo' && !lists().length) ui.type = 'task'; sheet(); };
+A.quickType = t => { const v = values($('#dlg form')); ui.type = t; sheet(v); };
+F.quick = v => {
+  if (!v.title) return;
+  const d = v.date || ui.sel, t = ui.type; close();
+  undoable(`${v.title}: added${d === ui.sel ? '' : ` to ${md(d)}`}`, () => {
+    if (t === 'task') newTodo({ title: v.title, project: v.project, due: d, pri: +v.pri, note: v.note });
+    else if (t === 'todo') { ui.list = v.list; newTodo({ title: v.title, block: v.list, due: d, pri: +v.pri, note: v.note }); }
+    else if (t === 'event') newEventItem({ title: v.title, date: d, time: v.time.slice(0, 5), cat: v.cat, note: v.note });
+    else ((S.days[d] ??= {}).schedule ??= scheduleFor(S, d, today())).push({ id: uid(), title: v.title, time: v.time.slice(0, 5), done: false });
+  }, ok(d));
+};
 
 /* calendar */
 A.calMove = n => { if (ui.calView === 'week') return A.day(addDays(ui.sel, 7 * n)); ui.calMonth = addMonths(ui.calMonth, +n); render(); };
 A.calView = v => { ui.calView = v; ui.calMonth = monthOf(ui.sel); render(); };
+// One tap picks a date and lists it below; a second quick tap on the same date opens the day view.
+let tap = { d: '', at: 0 };
+A.calTap = d => { const twice = tap.d === d && Date.now() - tap.at < 450; tap = twice ? { d: '', at: 0 } : { d, at: Date.now() }; if (twice) A.openDay(d); else { ui.sel = d; ui.grid = ''; render(); } };
 A.addOn = d => newEvent(d);
 const line = x => html`<li class="row ${x.done ? 'done' : ''}" style="${col(x.color)}"><i class="dot"></i><button class="t" data-a="${x.a}" data-x="${x.id}"><span class="tx">${x.title}</span><small>${[x.time && time(x.time), { event: '', todo: 'To-do', goal: 'Goal', bill: 'Bill' }[x.kind]].filter(Boolean).join(' · ') || 'Event'}</small></button></li>`;
+const marks = m => [['ev', m.events], ['tk', m.tasks], ['ac', m.did]].filter(([, n]) => n).map(([k]) => html`<i class="mk ${k}"></i>`);
+const said = m => [[m.events, 'event'], [m.tasks, 'task'], [m.did, 'activity done']].filter(([n]) => n).map(([n, w]) => `, ${n} ${w}`).join('');
 BLOCKS.calendar = { name: 'Calendar', desc: 'Month and week views', render: () => {
-  const mo = ui.calView === 'month', m = ui.calMonth, first = monday(m + '-01'), last = monthDays(m).at(-1), w = weekOf(ui.sel);
-  const cells = []; for (let d = first; d <= addDays(monday(last), 6); d = addDays(d, 1)) cells.push(d);
-  const day = d => { const l = onDay(S, d); return html`<div style="margin-top:14px"><div class="ch" style="margin:0"><h3>${fmt(d, { weekday: 'long', month: 'short', day: 'numeric' })}</h3>${ib('plus', `Add event on ${md(d)}`, 'addOn', d)}</div>${l.length ? html`<ul>${l.map(line)}</ul>` : mo ? empty('Nothing on this day.') : ''}</div>`; };
+  const mo = ui.calView === 'month', m = ui.calMonth, w = weekOf(ui.sel), end = addDays(monday(monthDays(m).at(-1)), 6), cells = [];
+  for (let d = monday(m + '-01'); d <= end; d = addDays(d, 1)) cells.push(d);
+  const day = d => { const l = onDay(S, d), extra = doneOn(S, d).filter(x => x.kind === 'did' || (x.kind === 'todo' && !l.some(i => i.id === x.id))); return html`<div style="margin-top:8px"><div class="ch" style="margin:0"><button class="t" style="min-height:44px" data-a="openDay" data-x="${d}" aria-label="Open ${fmt(d, { weekday: 'long', month: 'long', day: 'numeric' })}"><h3>${fmt(d, { weekday: 'long', month: 'short', day: 'numeric' })} →</h3></button>${ib('plus', `Add event on ${md(d)}`, 'addOn', d)}</div>${l.length ? html`<ul>${l.map(line)}</ul>` : ''}${extra.length ? html`<ul>${extra.map(x => html`<li class="row"><span class="tickd">${icon('check')}</span><span class="t">${x.title}<small>${[x.sub, x.note].filter(Boolean).join(' · ')}</small></span></li>`)}</ul>` : ''}${mo && !l.length && !extra.length ? empty(d < today() ? 'Nothing recorded on this day.' : NONE) : ''}</div>`; };
   return html`<section class="card"><div class="ch"><h2>${mo ? fmt(m + '-01', { month: 'long', year: 'numeric' }) : `${md(w[0])} – ${md(w[6])}`}</h2><div class="nav">${ib('l', 'Previous', 'calMove', -1)}${ib('r', 'Next', 'calMove', 1)}</div></div>
     <div class="seg" style="margin-bottom:12px" role="group" aria-label="View">${['month', 'week'].map(v => html`<button data-a="calView" data-x="${v}" aria-pressed="${ui.calView === v}">${v === 'month' ? 'Month' : 'Week'}</button>`)}</div>
-    ${mo ? html`<div class="cal">${weekHead()}${cells.map(d => { const l = onDay(S, d); return html`<button class="cd ${monthOf(d) !== m ? 'out' : ''} ${d === today() ? 'now' : ''}" aria-pressed="${d === ui.sel}" data-a="day" data-x="${d}" aria-label="${fmt(d, { month: 'long', day: 'numeric' })}, ${l.length} items"><b class="num">${+d.slice(8)}</b><span class="dots">${l.slice(0, 4).map(x => html`<i class="dot" style="${col(x.color)}"></i>`)}</span></button>`; })}</div>${day(ui.sel)}` : w.map(day)}</section>`;
+    ${mo ? html`<div class="cal">${weekHead()}${cells.map(d => { const k = markers(S, d); return html`<button class="cd ${monthOf(d) !== m ? 'out' : ''} ${d === today() ? 'now' : ''}" aria-pressed="${d === ui.sel}" data-a="calTap" data-x="${d}" aria-label="${fmt(d, { month: 'long', day: 'numeric' })}${said(k)}"><b class="num">${+d.slice(8)}</b><span class="dots">${marks(k)}</span></button>`; })}</div>
+      <div class="legend mut sm"><span><i class="mk ev"></i>Event</span><span><i class="mk tk"></i>Due</span><span><i class="mk ac"></i>Activity done</span></div><p class="mut sm">Double-tap a date to open that day.</p>${day(ui.sel)}` : w.map(day)}</section>`;
 } };
-BLOCKS.monthlist = { name: "This month's events", desc: 'A list of the month', render: b => { const l = upcoming(ui.calMonth + '-01', ui.calMonth + '-31'); return card({ ...b, title: `Events in ${fmt(ui.calMonth + '-01', { month: 'long' })}` }, l.length ? html`<ul>${l.map(e => eventRow(e, evColor(e)))}</ul>` : empty('No events.'), html`<span class="mut sm num">${l.length}</span>`); } };
+BLOCKS.monthlist = { name: "This month's events", desc: 'A list of the month', render: b => { const l = upcoming(ui.calMonth + '-01', ui.calMonth + '-31'); return card({ ...b, title: `Events in ${fmt(ui.calMonth + '-01', { month: 'long' })}` }, l.length ? html`<ul>${l.map(e => eventRow(e, evColor(e)))}</ul>` : empty('No events this month. Tap + to add one.'), html`<span class="mut sm num">${l.length}</span>`); } };

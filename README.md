@@ -18,6 +18,8 @@ npm run stamp                 # run before every push: updates the offline file 
 
 - `js/logic.js`, `js/state.js` and `js/logger.js` hold the rules and data checks, and never touch the page.
 - `js/blocks/` holds the blocks. A tab is a saved list of blocks, so a new block type works in every tab.
+- The selected date is one shared value, `ui.sel`; every tab reads it and can open the day view with `openDay`.
+- Activity history is stored as records (`itemId`, `date`, optional `note`). Last done, next due and the tracker are worked out from them.
 - To add a block type: register it in `BLOCKS`, and list it in `js/state.js`.
 
 Never commit a backup file or real entries.

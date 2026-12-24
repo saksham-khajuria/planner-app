@@ -1,14 +1,17 @@
 // Calendar tracker, counter and rating: one value per day each.
 import { S } from '../db.js';
-import { html, A, BLOCKS, card, ib, commit, form, show, close, ui, fmt, short, findBlock, render } from '../ui.js';
+import { html, A, BLOCKS, card, ib, undoable, commit, edit, show, close, ui, fmt, short, findBlock, render } from '../ui.js';
 import { bars, monthGrid } from '../charts.js';
 import { today, monthOf, addMonths, streak, lastDays, countFor, rateFor, trackOn, uid, cents } from '../logic.js';
 import { actDay } from './todo.js';
 
-function setDay(kind, ref, date, n) {
-  S.entries = S.entries.filter(e => !(e.kind === kind && e.ref === ref && e.date === date));
-  if (n) S.entries.push({ id: uid(), kind, ref, date, ...(kind === 'track' ? {} : { n }) });
-  commit(date);
+function setDay(kind, ref, date, n, quiet) {
+  const go = () => {
+    S.entries = S.entries.filter(e => !(e.kind === kind && e.ref === ref && e.date === date));
+    if (n) S.entries.push({ id: uid(), kind, ref, date, ...(kind === 'track' ? {} : { n }) });
+  };
+  if (quiet) { go(); return commit(date); }
+  undoable(`${findBlock(ref).title}: ${!n ? 'cleared' : kind === 'track' ? 'marked' : n}`, go, [date]);
 }
 const days = (b, f) => lastDays(actDay(), 7).map((d, i) => ({ n: f(S, b.id, d), label: fmt(d, { weekday: 'short' }), on: i === 6 }));
 const dayName = () => (actDay() === today() ? 'today' : short(actDay()));
@@ -24,7 +27,7 @@ BLOCKS.tracker = { name: 'Calendar tracker', desc: 'Tap the days you did somethi
 
 A.count1 = id => { const b = findBlock(id), n = countFor(S, id, actDay()); setDay('count', id, actDay(), n >= b.goal ? n - 1 : n + 1); };
 A.count = x => { const [id, n] = x.split('|'); setDay('count', id, actDay(), Math.max(0, countFor(S, id, actDay()) + +n)); };
-A.editCounter = id => { const b = findBlock(id); form('Edit counter', [{ name: 'title', label: 'Name', value: b.title, required: true }, { name: 'goal', label: 'Goal per day', type: 'number', min: 1, max: 100000, value: b.goal, required: true }, { name: 'n', label: `Count for ${dayName()}`, type: 'number', min: 0, max: 100000, value: countFor(S, id, actDay()) }], v => { b.title = v.title.slice(0, 60) || b.title; b.goal = Math.max(1, cents(v.goal) || 1); setDay('count', id, actDay(), Math.max(0, cents(v.n))); }); };
+A.editCounter = id => { const b = findBlock(id); edit('Edit counter', [{ name: 'title', label: 'Name', value: b.title, required: true }, { name: 'goal', label: 'Goal per day', type: 'number', min: 1, max: 100000, value: b.goal, required: true }, { name: 'n', label: `Count for ${dayName()}`, type: 'number', min: 0, max: 100000, value: countFor(S, id, actDay()) }], v => { b.title = v.title.slice(0, 60) || b.title; b.goal = Math.max(1, cents(v.goal) || 1); setDay('count', id, actDay(), Math.max(0, cents(v.n)), true); }); };
 BLOCKS.counter = { name: 'Counter', desc: 'A daily number with a goal, like water or pages', render: b => {
   const n = countFor(S, b.id, actDay());
   return card(b, html`<div class="cnt">${ib('minus', `One less, ${b.title}`, 'count', `${b.id}|-1`, !n)}<div><div class="big num">${n}<span class="mut" style="font-size:20px"> of ${b.goal}</span></div><span class="mut sm">${dayName()}</span></div>${ib('plus', `One more, ${b.title}`, 'count', `${b.id}|1`)}</div>${bars(days(b, countFor), `${b.title}, last 7 days`, b.goal)}`, ib('edit', `Edit ${b.title}`, 'editCounter', b.id));

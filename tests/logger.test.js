@@ -8,7 +8,7 @@ const now = '2026-12-23', eq = assert.deepEqual;
 function setup() {
   const S = blank(), life = S.tabs.find(t => t.id === 'life').blocks;
   S.tabs.push({ id: 'h', name: 'Health', icon: 'drop', color: 'slate', blocks: [block('counter', 'Water'), block('rating', 'Mood'), block('tracker', 'Vitamins'), block('todo', 'List')] });
-  S.items.push({ id: 'gym', kind: 'rhythm', title: 'Gym', per: 'week', n: 3, block: life[0].id, from: '' }, { id: 'rent', kind: 'bill', title: 'Rent', amount: 900, day: 1, from: '2026-01' });
+  S.items.push({ id: 'gym', kind: 'rhythm', title: 'Gym', per: 'week', n: 3, block: life[1].id, from: '' }, { id: 'rent', kind: 'bill', title: 'Rent', amount: 900, day: 1, from: '2026-01' });
   return S;
 }
 test('every command from the spec and plan works', () => {
@@ -51,7 +51,7 @@ test('top 3 stops at three', () => {
 });
 test('an exact name beats a partial match', () => {
   const S = setup(); S.items.push({ id: 'g2', kind: 'rhythm', title: 'Gym stretch', per: 'week', n: 1 });
-  eq(runLog('did | GYM', S, now).state.entries[0].ref, 'gym');
+  eq(runLog('did | GYM', S, now).state.entries[0].itemId, 'gym');
 });
 test('instructions carry names but no amounts or notes', () => {
   const S = setup(); S.items.push({ id: 'n', kind: 'note', text: 'SECRET' }); const t = instructions(S, now);

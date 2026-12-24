@@ -1,6 +1,6 @@
 // Logger, Manual, Backup and Settings.
 import { S, replace, keepCopy, exportText } from './db.js';
-import { html, A, F, $, show, close, ask, commit, toast, render, ui, ib, fields, md, plural } from './ui.js';
+import { html, A, F, $, show, close, ask, commit, since, toast, render, ui, ib, fields, md, plural } from './ui.js';
 import { runLog, instructions } from './logger.js';
 import { today, diff, revert, daysBetween } from './logic.js';
 import { tidy } from './state.js';
@@ -20,17 +20,18 @@ function preview() {
 }
 A.logRun = () => {
   const r = runLog($('#logbox').value, S), bad = r.results.filter(x => !x.ok); if (bad.length === r.results.length) return;
-  r.state.undo = { ...diff(S, r.state), dates: r.dates }; replace(r.state); commit(...r.dates);
+  r.state.undo = { ...diff(S, r.state), dates: r.dates }; replace(r.state); commit(...(r.dates.length ? since(r.dates.toSorted()[0]) : []));
   draft = bad.map(x => x.line).join('\n');
   show('Logged', html`${results(r.results)}${bad.length ? html`<p class="mut sm" style="margin-top:10px">${plural(bad.length, 'line')} not logged. Kept in the box so you can fix ${bad.length === 1 ? 'it' : 'them'}.</p>` : ''}<div class="fa"><button class="btn" data-a="logUndo">Undo</button>${bad.length ? html`<button class="btn" data-a="logger">Fix</button>` : ''}<button class="btn p" data-a="close">Done</button></div>`);
 };
-A.logUndo = () => { const u = S.undo; if (!u) return; revert(S, u); S.undo = null; close(); commit(...(u.dates || [])); toast('Last run undone'); };
+A.logUndo = () => { const u = S.undo; if (!u) return; revert(S, u); S.undo = null; close(); commit(...(u.dates?.length ? since(u.dates.toSorted()[0]) : [])); toast('Last run undone'); };
 A.logCopy = async () => { const t = instructions(S); try { await navigator.clipboard.writeText(t); toast('Copied. Paste it at the start of a Claude chat.'); } catch { show('Instructions for Claude', html`<p class="mut sm">Select all and copy.</p><textarea class="fi" style="height:50dvh" readonly>${'\n' + t}</textarea>`); } };
 
 /* menu */
 A.menu = () => show('Menu', html`${[['manual', 'Manual', S.manual ? 'Your work manual' : 'Not imported yet'], ['backup', 'Backup', S.settings.lastBackup ? `Last export ${md(S.settings.lastBackup)}` : 'Never exported'], ['settings', 'Settings', `Currency: ${S.settings.currency}`]].map(([a, t, d]) => html`<button class="opt" data-a="${a}">${t}<small>${d}</small></button>`)}`);
-A.settings = () => { show('Settings', html`<form data-f="settings">${fields([{ name: 'currency', label: 'Currency', type: 'select', value: S.settings.currency, options: [['USD', 'US dollar ($)'], ['INR', 'Indian rupee (₹)'], ['EUR', 'Euro (€)'], ['GBP', 'British pound (£)'], ['CAD', 'Canadian dollar (CA$)']] }])}<p class="mut sm" style="margin-top:10px">This changes the symbol only. Amounts are not converted.</p><div class="fa"><button class="btn p">Save</button></div></form>`); };
-F.settings = v => { S.settings.currency = v.currency; close(); commit(); };
+A.settings = () => { show('Settings', html`<form data-f="settings" data-c="settings">${fields([{ name: 'currency', label: 'Currency', type: 'select', value: S.settings.currency, options: [['USD', 'US dollar ($)'], ['INR', 'Indian rupee (₹)'], ['EUR', 'Euro (€)'], ['GBP', 'British pound (£)'], ['CAD', 'Canadian dollar (CA$)']] }])}<p class="mut sm" style="margin-top:10px">This changes the symbol only. Amounts are not converted.</p><div class="fa"><button class="btn p">Done</button></div></form>`); };
+F.settings = close;
+export const saveSettings = el => { S.settings.currency = el.value; commit(); };
 
 /* backup */
 export const backupDue = () => { const last = S.settings.lastBackup || S.started; return S.items.length + S.entries.length > 0 && daysBetween(last, today()) >= 7 && ui.snooze !== today(); };
