@@ -116,3 +116,10 @@ test('saying an activity was done clears the earlier plan for it once', () => {
   const S = setup(), a = runLog('- [ ] Life - Gym - Time: Dec 20, 2026', S, now).state, b = runLog('- [x] Life - Gym - legs', a, now).state;
   eq(b.items.some(i => i.kind === 'todo'), false); eq(b.entries.filter(e => e.kind === 'did').map(e => [e.date, e.note]), [[now, 'legs']]); eq(runLog('Gym - Dec 20', S, now).state.entries[0].date, '2026-12-20');
 });
+
+test('messy pastes read the same: hidden characters, escapes, bullets, quotes, cut lines, missing dashes', () => {
+  const l = '- [ ] Work - Start ticket and send plan - 12/26/26, 1:01 AM - Time: Dec 22, 2026 at 11:00 AM', get = t => { const r = runLog(t, setup(), now); return [r.results.length, r.state.items.filter(i => i.kind === 'todo').map(i => [i.title, i.from, i.due])]; };
+  const want = [1, [['Start ticket and send plan', '2026-12-22', '2026-12-26']]];
+  for (const t of [l, '\u200b' + l, l.replace('Time', '\u2068Time'), l.replace('[ ]', '\\[ \\]'), l.replace('- [', '◦ ['), l.replace('- [ ]', '○'), '> ' + l, l.replace(' - Time', '\n- Time'), l.replace(' - 12/26', ' -\n12/26'), l.replace(' - 12/26', ' 12/26'), l.replace(' - 12/26', '- 12/26'), l.replace(/ /g, '\u00a0')]) eq(get(t), want, t);
+  eq(runLog('- [ ] Life - 👨‍👩‍👧 dinner\n- [ ] Life - Read 24/7 guide', setup(), now).state.items.filter(i => i.kind === 'todo').map(i => i.title), ['👨‍👩‍👧 dinner', 'Read 24/7 guide']);
+});

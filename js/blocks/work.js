@@ -1,7 +1,7 @@
 import { S } from '../db.js';
 import { html, A, F, $, BLOCKS, PAGES, card, check, tile, ib, icon, empty, addForm, commit, undoable, form, edit, item, add, ui, md, col, fmt, short, show, plural } from '../ui.js';
 import { bar, bars, ring } from '../charts.js';
-import { today, topFor, pct, lastDays, timerLeft, settleTimer, pomosOn, setPomos, weekOf, isTask, openTasks, projectOf, progress, projectProgress, madeOn, workOn, workText, share, finishTask, reopenTask, pruneProject, uid } from '../logic.js';
+import { today, topFor, pct, byTodo, lastDays, timerLeft, settleTimer, pomosOn, setPomos, weekOf, isTask, openTasks, projectOf, progress, projectProgress, madeOn, workOn, workText, share, finishTask, reopenTask, pruneProject, uid } from '../logic.js';
 import { newTodo, actDay, dueText } from './todo.js';
 
 BLOCKS.next = { name: 'Next step', desc: 'One line for tomorrow-you', render: b => card(b, html`${S.next ? html`<p class="note" style="font-size:17px">${S.next.text}</p><p class="mut sm">Saved ${S.next.date === today() ? 'today' : md(S.next.date)}</p>` : html`<p class="mut">Before you stop for the day, write the next small step.</p>`}${addForm('next', b.id, S.next ? 'Replace with a new next step' : 'Next: …')}`) };
@@ -73,11 +73,12 @@ A.step = x => { const [id, k] = x.split('|'), s = steps(task(id)).find(i => i.id
 A.editStep = x => { const [id, k] = x.split('|'), t = task(id), s = steps(t).find(i => i.id === k); edit('Edit step', [{ name: 'title', label: 'Step', value: s.title, required: true }], v => { if (!v.title) return false; s.title = v.title; commit(); }, { del: () => undoable('Step deleted', () => { t.subs = t.subs.filter(i => i !== s); }, dates(s.done)) }); };
 F.step = (v, id) => { if (v.title) { (task(id).subs ??= []).push({ id: uid(), title: v.title, done: '' }); commit(); return true; } };
 
+const NONE = 'No project';
 A.newTask = pid => {
   const here = ui.pages.at(-1), from = S.items.find(p => p.kind === 'project' && p.id === (pid || (here?.k === 'project' ? here.id : ''))), ps = S.items.filter(p => p.kind === 'project').reverse();
-  form('New task', [{ name: 'title', label: 'What is the task?', required: true, focus: true }, { name: 'cat', label: 'Project', type: 'cats', value: from?.title, options: [...new Set(ps.map(p => p.title))], hint: ps.length ? 'Or type a new project' : 'Name the project' }, { name: 'due', label: 'Due date (optional)', type: 'date' }], v => {
-    const name = v.newcat || v.cat; if (!v.title) return false;
-    if (!name) { $('#caterr').textContent = 'Pick a project, or type a new one.'; return false; }
+  form('New task', [{ name: 'title', label: 'What is the task?', required: true, focus: true }, { name: 'cat', label: 'Project', type: 'cats', value: from?.title || NONE, options: [NONE, ...new Set(ps.map(p => p.title))], hint: 'Or type a new project' }, { name: 'due', label: 'Due date (optional)', type: 'date' }], v => {
+    const name = v.newcat || (v.cat === NONE ? '' : v.cat); if (!v.title) return false;
+    if (!name) return undoable(`${v.title}: added`, () => newTodo({ title: v.title, project: '', due: v.due }));
     let p = ps.find(k => k.title.toLowerCase() === name.toLowerCase()), x;
     undoable(`${v.title}: added to ${p?.title || name}`, () => { p ??= add({ kind: 'project', title: name }); x = newTodo({ title: v.title, project: p.id, due: v.due }); if (!now()) S.focus = x.id; });
     if (!(ui.tab === 'work' && !ui.pages.length && S.focus === x.id)) A.page(`task|${x.id}`);
@@ -85,7 +86,7 @@ A.newTask = pid => {
 };
 A.pickTask = () => {
   const l = openTasks(S), groups = [...new Set(l.map(x => x.project))];
-  show('What are you working on?', html`${groups.map(g => html`<h3 style="margin-top:14px">${projectOf(S, l.find(x => x.project === g)) || 'No project'}</h3>${l.filter(x => x.project === g).map(x => html`<button class="opt ${x.id === S.focus ? 'on' : ''}" data-a="focusOn" data-x="${x.id}">${x.title}<small>${stepText(x)}</small></button>`)}`)}<div class="fa"><button class="btn" data-a="newTask">${icon('plus')}New task</button></div>`);
+  show('What are you working on?', html`${groups.map(g => html`<h3 style="margin-top:14px">${projectOf(S, l.find(x => x.project === g)) || 'Simple tasks'}</h3>${l.filter(x => x.project === g).map(x => html`<button class="opt ${x.id === S.focus ? 'on' : ''}" data-a="focusOn" data-x="${x.id}">${x.title}<small>${stepText(x)}</small></button>`)}`)}<div class="fa"><button class="btn" data-a="newTask">${icon('plus')}New task</button></div>`);
 };
 
 // Progress, steps and the finish button: the same on the Work tab and on a task's own page.
@@ -100,26 +101,52 @@ BLOCKS.focus = { name: 'Working on', desc: 'Your current task and its steps', re
   const x = now(), l = openTasks(S);
   if (x) return html`<section class="card cur" data-b="${b.id}"><div class="ch"><span class="lab">${b.title}</span><button class="btn" data-a="pickTask">Switch</button></div>
     ${projectOf(S, x) ? html`<button class="crumb" data-a="page" data-x="project|${x.project}"><i class="dot"></i>${projectOf(S, x)}</button>` : ''}<h2><button data-a="page" data-x="task|${x.id}">${x.title}</button></h2>${taskBody(x)}</section>`;
-  return html`<section class="card cur" data-b="${b.id}"><span class="lab">${b.title}</span><h2>${l.length ? 'What are you working on?' : 'Start with one task'}</h2>${l.length ? html`${l.slice(0, 3).map(k => html`<button class="opt" data-a="focusOn" data-x="${k.id}">${k.title}<small>${[projectOf(S, k), stepText(k)].filter(Boolean).join(' · ')}</small></button>`)}` : html`<p class="mut sm">Give it a project, then break it into steps you can tick off.</p>`}
+  return html`<section class="card cur" data-b="${b.id}"><span class="lab">${b.title}</span><h2>${l.length ? 'What are you working on?' : 'Start with one task'}</h2>${l.length ? html`${l.slice(0, 3).map(k => html`<button class="opt" data-a="focusOn" data-x="${k.id}">${k.title}<small>${[projectOf(S, k), stepText(k)].filter(Boolean).join(' · ')}</small></button>`)}` : html`<p class="mut sm">Break it into steps you can tick off.</p>`}
     <div class="add">${l.length > 3 ? html`<button class="btn" data-a="pickTask">See all ${l.length}</button>` : ''}<button class="btn ${l.length ? '' : 'p'}" data-a="newTask">${icon('plus')}New task</button></div></section>`;
 } };
 
 F.ptask = (v, id) => { if (v.title) { const x = newTodo({ title: v.title, project: id }); if (!now()) S.focus = x.id; commit(); return true; } };
-A.editProject = id => { const p = item(id), n = S.items.filter(x => x.project === id).length; edit('Edit project', [{ name: 'title', label: 'Name', value: p.title, required: true }], v => { if (!v.title) return false; p.title = v.title; commit(); }, { del: () => undoable(n ? 'Project deleted. Its tasks moved to No project.' : 'Project deleted', () => { S.items = S.items.filter(i => i !== p); S.items.forEach(i => { if (i.project === id) i.project = ''; }); }) }); };
-BLOCKS.projects = { name: 'Projects', desc: 'A tile for each project', render: b => {
-  const ps = S.items.filter(x => x.kind === 'project'), ids = new Set(ps.map(p => p.id)), loose = openTasks(S).filter(x => !ids.has(x.project));
-  return html`<div class="sec"><h2>${b.title}</h2><button class="btn" data-a="newTask">${icon('plus')}Task</button></div>${ps.length || loose.length ? html`<div class="tiles">${ps.map(p => tile(`project|${p.id}`, p.title, `${plural(openTasks(S, p.id).length, 'task')} open`, projectProgress(S, p.id)))}${loose.length ? tile('project|', 'No project', `${plural(loose.length, 'task')} open`) : ''}</div>` : html`<p class="emp" style="padding:0 4px">Projects appear here when you add a task.</p>`}`;
+A.editProject = id => { const p = item(id), n = S.items.filter(x => x.project === id).length; edit('Edit project', [{ name: 'title', label: 'Name', value: p.title, required: true }], v => { if (!v.title) return false; p.title = v.title; commit(); }, { del: () => undoable(n ? 'Project deleted. Its tasks are now simple tasks.' : 'Project deleted', () => { S.items = S.items.filter(i => i !== p); S.items.forEach(i => { if (i.project === id) i.project = ''; }); }) }); };
+// Every open task, and every project, each on its own page.
+const projects = () => S.items.filter(x => x.kind === 'project'), workColor = () => S.tabs.find(t => t.id === 'work').color;
+const simple = () => { const ids = new Set(projects().map(p => p.id)); return openTasks(S).filter(x => !ids.has(x.project)); };
+BLOCKS.tasks = { name: 'Tasks and projects', desc: 'Two tiles: every task, and every project', render: () => {
+  const n = openTasks(S).length, p = projects().length;
+  return html`<div class="tiles">${tile('tasks|', 'Tasks', n ? `${n} open` : 'None open')}${tile('projects|', 'Projects', p ? `${p} open` : 'None yet')}</div>`;
 } };
+// Hold a row to move the task to a project.
+const taskRow = (x, all) => html`<li class="row" data-hold="${x.id}">${check(false, 'finish', x.id, x.title)}<button class="t" data-a="page" data-x="task|${x.id}"><span class="tx">${x.title}</span>${all || steps(x).length || x.due ? html`<small>${[all && (projectOf(S, x) || 'No project'), (steps(x).length || x.due) && stepText(x).replace('No steps yet · ', '')].filter(Boolean).join(' · ')}</small>` : ''}</button>${icon('r')}</li>`;
+BLOCKS.projects = { name: 'Simple tasks', desc: 'Tasks that are not in a project', render: b => {
+  const l = simple().sort(byTodo);
+  return card(b, html`${l.length ? html`<ul>${l.map(x => taskRow(x))}</ul>` : ''}${addForm('simple', b.id, 'Add a simple task')}${l.length ? html`<p class="mut sm" style="margin-top:8px">Hold a task to add it to a project.</p>` : ''}`, l.length ? html`<span class="mut sm num">${l.length}</span>` : '');
+} };
+F.simple = v => { if (v.title) { newTodo({ title: v.title, project: '' }); commit(); return true; } };
+A.hold = id => {
+  const x = task(id); if (!x || x.done) return; const ps = projects().reverse(), from = ps.find(p => p.id === x.project);
+  const move = (p, name) => undoable(name ? `${x.title}: moved to ${name}` : `${x.title}: now a simple task`, () => { p ??= name ? add({ kind: 'project', title: name }) : null; x.project = p ? p.id : ''; if (from) pruneProject(S, from.id); });
+  form(from ? 'Move to another project' : 'Add to a project', [{ name: 'cat', label: x.title, type: 'cats', value: from?.title, options: [...new Set(ps.map(p => p.title))], hint: ps.length ? 'Or type a new project' : 'Name the project' }], v => {
+    const name = v.newcat || v.cat; if (!name) { $('#caterr').textContent = 'Pick a project, or type a new one.'; return false; }
+    const p = ps.find(k => k.title.toLowerCase() === name.toLowerCase()); if (p !== from || !p) move(p, p?.title || name);
+  }, { ok: from ? 'Move' : 'Add', extra: from ? html`<button type="button" class="btn" style="margin-top:12px" data-a="unproject">Make it a simple task</button>` : '' });
+  A.unproject = () => { close(); move(null, ''); };
+};
+PAGES.tasks = () => {
+  const l = openTasks(S).sort(byTodo);
+  return { title: 'Tasks', color: workColor(), body: html`<section class="card">${l.length ? html`<ul>${l.map(x => taskRow(x, true))}</ul><p class="mut sm" style="margin-top:8px">Tap a task for its steps. Hold it to move it to a project.</p>` : empty('No open tasks. Tap + to add one.')}</section>` };
+};
+PAGES.projects = () => {
+  const ps = projects();
+  return { title: 'Projects', color: workColor(), body: ps.length ? html`<div class="tiles">${ps.map(p => tile(`project|${p.id}`, p.title, `${plural(openTasks(S, p.id).length, 'task')} open`, projectProgress(S, p.id)))}</div>` : html`<section class="card">${empty('No projects yet. Tap + to add a task with a project, or hold a simple task.')}</section>` };
+};
 PAGES.project = id => {
-  const p = id && S.items.find(x => x.kind === 'project' && x.id === id); if (id && !p) return;
-  const ids = new Set(S.items.filter(x => x.kind === 'project').map(x => x.id)), l = openTasks(S).filter(x => (id ? x.project === id : !ids.has(x.project))), n = id ? S.items.filter(x => isTask(x) && x.project === id && x.done).length : 0;
-  if (!id && !l.length) return;
+  const p = S.items.find(x => x.kind === 'project' && x.id === id); if (!p) return;
+  const l = openTasks(S, id), n = S.items.filter(x => isTask(x) && x.project === id && x.done).length;
   const q = Math.round(projectProgress(S, id) * 100);
-  return { title: p ? p.title : 'No project', color: S.tabs.find(t => t.id === 'work').color, edit: p && ib('edit', `Edit ${p.title}`, 'editProject', id), body: html`${p ? html`<section class="card"><div class="prog">${bar(q, p.title)}<span class="sm num">${q}%</span></div><p class="mut sm">${plural(l.length, 'task')} open${n ? ` · ${n} finished` : ''}</p>${addForm('ptask', id, 'Add a task')}</section>` : ''}<div class="tiles">${l.map(taskTile)}</div>` };
+  return { title: p.title, color: workColor(), edit: ib('edit', `Edit ${p.title}`, 'editProject', id), body: html`<section class="card"><div class="prog">${bar(q, p.title)}<span class="sm num">${q}%</span></div><p class="mut sm">${plural(l.length, 'task')} open${n ? ` · ${n} finished` : ''}</p>${addForm('ptask', id, 'Add a task')}</section><div class="tiles">${l.map(taskTile)}</div>` };
 };
 PAGES.task = id => {
   const x = task(id); if (!x) return;
-  return { title: x.title, color: S.tabs.find(t => t.id === 'work').color, nav: !x.done, edit: x.done ? '' : ib('edit', `Edit ${x.title}`, 'editTodo', id), body: html`<section class="card cur">${projectOf(S, x) ? html`<p class="crumb"><i class="dot"></i>${projectOf(S, x)}</p>` : ''}${x.note ? html`<p class="note" style="margin-bottom:12px">${x.note}</p>` : ''}${taskBody(x)}</section>${x.done || x.id === S.focus ? '' : html`<button class="btn" style="justify-self:center" data-a="focusOn" data-x="${id}">${icon('target')}Work on this now</button>`}` };
+  return { title: x.title, color: S.tabs.find(t => t.id === 'work').color, nav: !x.done, edit: x.done ? '' : ib('edit', `Edit ${x.title}`, 'editTodo', id), body: html`<section class="card cur">${projectOf(S, x) ? html`<p class="crumb"><i class="dot"></i>${projectOf(S, x)}</p>` : ''}${x.note ? html`<p class="note" style="margin-bottom:12px">${x.note}</p>` : ''}${taskBody(x)}</section>${x.done || x.id === S.focus ? '' : html`<button class="btn" style="justify-self:center" data-a="focusOn" data-x="${id}">${icon('target')}Work on this now</button>`}${x.done || projectOf(S, x) ? '' : html`<button class="btn" style="justify-self:center" data-a="hold" data-x="${id}">${icon('plus')}Add to a project</button>`}` };
 };
 
 /* work log: how much of a task each day moved */

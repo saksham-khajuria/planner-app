@@ -24,6 +24,15 @@ onRender(() => {
   ui.enter = false; document.title = `${current().name} · Planner`;
 });
 
+// Press and hold on anything with data-hold. The tap that ends a hold is ignored.
+let press = null, held = false;
+const letGo = () => { clearTimeout(press?.t); press = null; };
+document.addEventListener('pointerdown', e => { held = false; letGo(); const el = e.target.closest('[data-hold]'); if (el && !e.button) press = { x: e.clientX, y: e.clientY, t: setTimeout(() => { press = null; held = true; A.hold(el.dataset.hold); }, 500) }; });
+document.addEventListener('pointermove', e => { if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) letGo(); });
+for (const k of ['pointerup', 'pointercancel']) document.addEventListener(k, letGo);
+document.addEventListener('contextmenu', e => { if (e.target.closest('[data-hold]')) e.preventDefault(); });
+document.addEventListener('click', e => { if (held) { held = false; e.preventDefault(); e.stopPropagation(); } }, true);
+
 document.addEventListener('click', e => {
   if (e.target.id === 'dlg') { const r = e.target.getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) close(); return; }
   const el = e.target.closest('[data-a]'); if (el && !el.disabled) A[el.dataset.a]?.(el.dataset.x ?? '', el);

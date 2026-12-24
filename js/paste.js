@@ -55,9 +55,12 @@ const dueMsg = (x, now) => (x.due ? `, ${x.due === now ? (x.from ? 'due today' :
 export function readLine(S, line, now, head, prune) {
   let text = line.replace(/[\u00a0\u202f\u2007]/g, ' ').replace(/\*\*/g, '').trim(), box = null, m;
   if ((m = /(^|\s|[-–—:])\s*(?:[-*•]\s*)?\[\s*([xX✓✔]?)\s*\]\s*/.exec(text))) { box = !!m[2]; text = (text.slice(0, m.index) + (text.slice(0, m.index).trim() ? ' - ' : '') + text.slice(m.index + m[0].length)).trim(); }
-  else if ((m = /^(✅|☑️?|✔️?|☐|⬜️?)\s*/.exec(text))) { box = !/☐|⬜/.test(m[1]); text = text.slice(m[0].length); }
+  else if ((m = /^(✅|☑️?|✔️?|☐|⬜️?|○|◯)\s*/.exec(text))) { box = !/☐|⬜|○|◯/.test(m[1]); text = text.slice(m[0].length); }
   text = text.replace(/^[-–—\s]+/, '').replace(/([-–—:])\s*[-–—]\s+/g, '$1 ');
   text = text.replace(/(\S)\s+((?:time|due)\s*:\s*)(?=\S)/gi, (all, c, l, k, t) => (!/[-–—]/.test(c) && parseWhen(t.slice(k + all.length).split(/\s+[-–—]+\s+|\s+(?:time|due)\s*:/i)[0], now) ? `${c} - ${l}` : all)); // "Title Time: Dec 22" without the dash
+
+  // "Title 12/26/26, 1:01 AM" and "Title- 12/26/26": a full date at the end of a part counts even without " - " before it.
+  text = text.replace(/(\S)\s*[-–—]?\s+(\d{1,2}\/\d{1,2}\/\d{2,4}(?:,?\s+(?:at\s+)?\d{1,2}:\d{2}(?:\s*[ap]\.?m\.?)?)?)(?=\s+[-–—]+\s|$)/gi, (all, c, d) => (!/[-–—:]/.test(c) && parseWhen(d, now) ? `${c} - ${d}` : all));
 
   const at = word(text) || (head ? { kind: head, rest: text } : known(S, text));
   if (!at) fail('Start it with Work, Life, or the name of an activity', true);

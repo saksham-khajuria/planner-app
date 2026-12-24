@@ -117,11 +117,19 @@ const COMMANDS = {
   },
 };
 
-const tidyLine = l => l.trim().replace(/^(?:[-*•]|\d+[.)])\s+/, '').replace(/^`+|`+$/g, '').trim();
+// Copying from notes and chat apps can add invisible characters, escaped brackets and quote marks.
+const clean = t => t.replace(/[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad]/g, '').replace(/[\u00a0\u2000-\u200a\u202f]/g, ' ').replace(/\\([[\]\-*>#_.])/g, '$1');
+// A long line can arrive cut in two. A piece that is only a date belongs to the line above it.
+const PIECE = /^(?:[-–—*•]\s*)?(?:(?:time|due|by)\s*:|\d{1,2}\/\d{1,2}\/\d{2,4}\b(?!.*\[))/i;
+const tidyLine = l => l.trim().replace(/^(?:>\s*)+/, '').replace(/^(?:[-*•◦▪‣●·]|\d+[.)])\s+/, '').replace(/^`+|`+$/g, '').trim();
 export function runLog(text, state, now = realToday()) {
   const S = structuredClone(state), dates = new Set(), prune = new Set(), results = [];
   let head = '';
-  text.split(/\r?\n/).forEach((raw, at) => {
+  const rows = clean(text).split(/\r\n|[\n\r\u2028\u2029]/);
+  for (let k = 0, up = -1; k < rows.length; k++) { // `at` still counts the lines as pasted
+    if (up >= 0 && PIECE.test(rows[k].trim())) { rows[up] = `${rows[up].trim().replace(/\s*[-–—]+$/, '')} - ${rows[k].trim().replace(/^[-–—*•]\s*/, '')}`; rows[k] = ''; } else if (rows[k].trim()) up = k;
+  }
+  rows.forEach((raw, at) => {
     const line = tidyLine(raw); if (!line || /^(text|plaintext|markdown)$/i.test(line)) return;
     const h = heading(line); if (h) { head = h; return; }
     const parts = line.replace(/^(pomodoro)\s+(\d+)(?=\s*(?:\||$))/i, '$1 | $2').split('|').map(s => s.trim()), key = parts[0].toLowerCase();
@@ -157,7 +165,7 @@ An open item stays on my list every day from Time until I tick it.
 
 PLACES
 Work
-- [ ] Work - Task
+- [ ] Work - Task   (a simple task with no project)
 - [ ] Work - Project > Task
 - [ ] Work - Project > Task > Step
 Life

@@ -1,11 +1,11 @@
 // The shape of the saved data, the starting tabs, and the check applied to every load and import.
 import { uid, today, isDate, isMonth, isTime, cents, pruneProject, scoreGroups } from './logic.js';
 
-export const VERSION = 7; // 2: activity records name their item as itemId; day view and tracker blocks. 3: daily checklist near the top of the day. 4: Pomodoro count in Work, timer at the end. 5: Money is an expense log, with your own categories. 6: tab order. 7: tasks have steps, activities can have no target
+export const VERSION = 8; // 2: activity records name their item as itemId; day view and tracker blocks. 3: daily checklist near the top of the day. 4: Pomodoro count in Work, timer at the end. 5: Money is an expense log, with your own categories. 6: tab order. 7: tasks have steps, activities can have no target. 8: Work opens with Tasks and Projects, and lists simple tasks
 export const COLORS = { amber: '#D98E4A', sage: '#8DA585', rose: '#D9A0A6', coral: '#E58872', peach: '#F0B893', plum: '#A58AA8', slate: '#8A9FB0', sand: '#C9B58E' };
 export const ICONS = ['sun', 'case', 'cal', 'heart', 'coin', 'list', 'star', 'drop', 'book', 'leaf', 'target', 'music'];
 export const GENERAL = ['todo', 'rhythm', 'area', 'tracker', 'counter', 'rating', 'goal', 'events', 'notes'];
-export const SPECIAL = ['summary', 'week', 'top3', 'schedule', 'due', 'didrow', 'cards', 'donelist', 'coming', 'grid', 'focus', 'projects', 'pomos', 'worklog', 'timer', 'next', 'calendar', 'monthlist', 'money', 'expenses', 'spending', 'bills'];
+export const SPECIAL = ['summary', 'week', 'top3', 'schedule', 'due', 'didrow', 'cards', 'donelist', 'coming', 'grid', 'tasks', 'focus', 'projects', 'pomos', 'worklog', 'timer', 'next', 'calendar', 'monthlist', 'money', 'expenses', 'spending', 'bills'];
 export const CAN_TODAY = ['todo', 'rhythm', 'area', 'tracker', 'counter', 'rating', 'top3', 'projects'];
 
 export const block = (type, title, extra = {}) => ({ id: uid(), type, title, today: false, ...(type === 'counter' ? { goal: 8 } : {}), ...extra });
@@ -62,6 +62,12 @@ function upgrade7(tabs, raw) {
   }
   if (life) trackerLast(life);
 }
+// Projects moved to their own page. Their block now lists the tasks without a project.
+function upgrade8(tabs) {
+  const work = tabs.find(t => t.id === 'work'); if (!work) return;
+  if (!work.blocks.some(b => b.type === 'tasks')) work.blocks.unshift(block('tasks', 'Tasks and projects'));
+  for (const b of work.blocks) if (b.type === 'projects' && b.title === 'Projects') b.title = 'Simple tasks';
+}
 // The bottom bar, left to right. Tabs someone added come after these.
 const BAR = ['work', 'calendar', 'today', 'money', 'life'], place = t => (BAR.indexOf(t.id) + 1 || 9);
 const inOrder = tabs => tabs.sort((a, b) => place(a) - place(b));
@@ -70,7 +76,7 @@ export function starter() {
   const on = { today: true }, B = block;
   return inOrder([
     { id: 'today', name: 'Today', icon: 'sun', color: 'coral', builtin: true, blocks: [B('summary', 'Day summary'), B('week', 'Week'), B('didrow', NEW.didrow), B('cards', 'Work'), B('due', 'Due'), B('donelist', NEW.donelist), B('schedule', 'Schedule'), B('coming', 'Coming up'), B('grid', NEW.grid), B('notes', 'Notes')] },
-    { id: 'work', name: 'Work', icon: 'case', color: 'amber', builtin: true, blocks: [B('focus', 'Working on'), B('projects', 'Projects', on), B('pomos', 'Pomodoros'), B('worklog', 'Work log'), B('timer', 'Focus timer')] },
+    { id: 'work', name: 'Work', icon: 'case', color: 'amber', builtin: true, blocks: [B('tasks', 'Tasks and projects'), B('focus', 'Working on'), B('projects', 'Simple tasks', on), B('pomos', 'Pomodoros'), B('worklog', 'Work log'), B('timer', 'Focus timer')] },
     { id: 'calendar', name: 'Calendar', icon: 'cal', color: 'peach', builtin: true, blocks: [B('calendar', 'Calendar'), B('monthlist', 'This month')] },
     { id: 'life', name: 'Life', icon: 'heart', color: 'sage', builtin: true, blocks: [B('area', 'Fitness', { ...on, chart: true }), B('area', 'Creativity', on), B('area', 'Chores', on), B('area', 'Admin', on), B('grid', NEW.grid)] },
     { id: 'money', name: 'Money', icon: 'coin', color: 'slate', builtin: true, blocks: [B('expenses', 'Expenses'), B('spending', 'By category')] },
@@ -137,6 +143,7 @@ export function tidy(raw) {
   if (!(raw.v >= 5)) upgrade5(tabs, raw);
   if (!(raw.v >= 6)) inOrder(tabs);
   if (!(raw.v >= 7)) upgrade7(tabs, raw);
+  if (!(raw.v >= 8)) upgrade8(tabs);
   for (const t of starter()) if (!tabs.some(x => x.id === t.id)) tabs.push(t);
   const clean = (list, kinds, base) => arr(list).flatMap(x => {
     const rest = Object.hasOwn(kinds, x.kind) ? kinds[x.kind](x) : null;
