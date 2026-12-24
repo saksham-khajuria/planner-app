@@ -23,7 +23,7 @@ export function tabView() {
   const t = current(), list = [...t.blocks];
   // Looking back at a past day, what was done comes first, after the checklist.
   if (t.id === 'today' && ui.sel < today()) { const i = list.findIndex(b => b.type === 'donelist'), k = list.findIndex(b => b.type === 'week'), w = k >= 0 && list[k + 1]?.type === 'didrow' ? k + 1 : k; if (i > w + 1) list.splice(w + 1, 0, ...list.splice(i, 1)); }
-  return html`${heading(t)}${list.map(b => html`<div style="display:contents;${col({ top3: tint('work'), grid: tint('life') }[b.type] || t.color)}">${BLOCKS[b.type].render(b, t)}</div>`)}
+  return html`${heading(t)}${list.map(b => html`<div style="display:contents;${col({ top3: tint('work'), pomos: tint('work'), grid: tint('life') }[b.type] || t.color)}">${BLOCKS[b.type].render(b, t)}</div>`)}
     ${t.blocks.length ? '' : html`<section class="card"><p class="mut">Nothing here yet. Tap + Add a block to start.</p></section>`}
     <button class="btn" style="justify-self:center" data-a="${t.id === 'today' ? 'editTab' : 'addBlock'}" data-x="${t.id}">${icon(t.id === 'today' ? 'edit' : 'plus')}${t.id === 'today' ? 'Edit this tab' : 'Add a block'}</button>`;
 }

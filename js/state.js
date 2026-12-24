@@ -1,11 +1,11 @@
 // The shape of the saved data, the starting tabs, and the check applied to every load and import.
 import { uid, today, isDate, isMonth, isTime, cents, CATS } from './logic.js';
 
-export const VERSION = 3; // 2: activity records name their item as itemId; day view and tracker blocks. 3: daily checklist near the top of the day
+export const VERSION = 4; // 2: activity records name their item as itemId; day view and tracker blocks. 3: daily checklist near the top of the day. 4: Pomodoro count in Work, timer at the end
 export const COLORS = { amber: '#D98E4A', sage: '#8DA585', rose: '#D9A0A6', coral: '#E58872', peach: '#F0B893', plum: '#A58AA8', slate: '#8A9FB0', sand: '#C9B58E' };
 export const ICONS = ['sun', 'case', 'cal', 'heart', 'coin', 'list', 'star', 'drop', 'book', 'leaf', 'target', 'music'];
 export const GENERAL = ['todo', 'rhythm', 'area', 'tracker', 'counter', 'rating', 'goal', 'events', 'notes'];
-export const SPECIAL = ['summary', 'week', 'top3', 'schedule', 'due', 'didrow', 'cards', 'donelist', 'coming', 'grid', 'next', 'timer', 'projects', 'calendar', 'monthlist', 'money', 'expenses', 'spending', 'bills'];
+export const SPECIAL = ['summary', 'week', 'top3', 'schedule', 'due', 'didrow', 'cards', 'donelist', 'coming', 'grid', 'next', 'pomos', 'projects', 'timer', 'calendar', 'monthlist', 'money', 'expenses', 'spending', 'bills'];
 export const CAN_TODAY = ['todo', 'rhythm', 'area', 'tracker', 'counter', 'rating', 'top3', 'projects'];
 
 export const block = (type, title, extra = {}) => ({ id: uid(), type, title, today: false, ...(type === 'counter' ? { goal: 8 } : {}), ...extra });
@@ -31,12 +31,18 @@ function upgrade3(tabs) {
   if (day.blocks.map(b => b.type).join() === DAY_V2.join()) day.blocks.sort((a, b) => DAY.indexOf(a.type) - DAY.indexOf(b.type));
   for (const b of day.blocks) if (b.type === 'didrow' && b.title === 'I did this') b.title = NEW.didrow;
 }
+// Version 3 had a large timer card in the middle of Work.
+function upgrade4(tabs) {
+  const work = tabs.find(t => t.id === 'work'); if (!work) return;
+  if (!work.blocks.some(b => b.type === 'pomos')) work.blocks.splice(work.blocks[0]?.type === 'next' ? 1 : 0, 0, block('pomos', 'Pomodoros'));
+  work.blocks.sort((a, b) => (a.type === 'timer') - (b.type === 'timer'));
+}
 
 export function starter() {
   const on = { today: true }, B = block;
   return [
     { id: 'today', name: 'Today', icon: 'sun', color: 'coral', builtin: true, blocks: [B('summary', 'Day summary'), B('week', 'Week'), B('didrow', NEW.didrow), B('top3', NEW.top3), B('schedule', 'Schedule'), B('due', 'Due'), B('cards', 'Areas'), B('donelist', NEW.donelist), B('coming', 'Coming up'), B('grid', NEW.grid), B('notes', 'Notes')] },
-    { id: 'work', name: 'Work', icon: 'case', color: 'amber', builtin: true, blocks: [B('next', 'Next step'), B('top3', 'Top 3', on), B('timer', 'Focus timer'), B('projects', 'Projects', on)] },
+    { id: 'work', name: 'Work', icon: 'case', color: 'amber', builtin: true, blocks: [B('next', 'Next step'), B('pomos', 'Pomodoros'), B('top3', 'Top 3', on), B('projects', 'Projects', on), B('timer', 'Focus timer')] },
     { id: 'calendar', name: 'Calendar', icon: 'cal', color: 'peach', builtin: true, blocks: [B('calendar', 'Calendar'), B('monthlist', 'This month')] },
     { id: 'life', name: 'Life', icon: 'heart', color: 'sage', builtin: true, blocks: [B('grid', NEW.grid), B('area', 'Fitness', { ...on, chart: true }), B('area', 'Creativity', on), B('area', 'Chores', on), B('area', 'Admin', on)] },
     { id: 'money', name: 'Money', icon: 'coin', color: 'slate', builtin: true, blocks: [B('money', 'This month'), B('expenses', 'Expenses'), B('spending', 'Where it went'), B('bills', 'Bills')] },
@@ -99,6 +105,7 @@ export function tidy(raw) {
   }));
   if (!(raw.v >= 2)) upgrade(tabs);
   if (!(raw.v >= 3)) upgrade3(tabs);
+  if (!(raw.v >= 4)) upgrade4(tabs);
   for (const t of starter()) if (!tabs.some(x => x.id === t.id)) tabs.push(t);
   const clean = (list, kinds, base) => arr(list).flatMap(x => {
     const rest = Object.hasOwn(kinds, x.kind) ? kinds[x.kind](x) : null;

@@ -127,7 +127,7 @@ export function doneOn(S, date) {
   for (const s of S.days[date]?.schedule || []) if (s.done) out.push({ kind: 'slot', id: s.id, title: s.title, sub: 'Time block' });
   const es = S.entries.filter(e => e.date === date), of = k => es.filter(e => e.kind === k);
   for (const e of of('did')) if (item(e.itemId)) out.push({ kind: 'did', id: e.id, title: item(e.itemId).title, sub: 'Activity', note: e.note, mins: e.mins });
-  const n = of('session').length; if (n) out.push({ kind: 'session', id: '', title: `${n} focus session${n > 1 ? 's' : ''}`, sub: `${of('session').reduce((a, e) => a + e.mins, 0)} min`, note: [...new Set(of('session').map(e => e.label).filter(Boolean))].join(', ') });
+  const n = of('session').length; if (n) out.push({ kind: 'session', id: '', title: `${n} Pomodoro${n > 1 ? 's' : ''}`, sub: `${of('session').reduce((a, e) => a + e.mins, 0)} min`, note: [...new Set(of('session').map(e => e.label).filter(Boolean))].join(', ') });
   for (const k of ['count', 'rate', 'track']) for (const e of of(k)) if (block(e.ref)) out.push({ kind: k, id: e.ref, title: block(e.ref).title, sub: k === 'count' ? `${e.n} of ${block(e.ref).goal}` : k === 'rate' ? `${e.n} of 5` : 'Marked' });
   for (const e of of('expense')) out.push({ kind: 'expense', id: e.id, title: e.title, sub: e.cat, amount: e.amount });
   for (const e of of('paid')) out.push({ kind: 'paid', id: e.ref, title: e.title, sub: 'Bill paid', amount: e.amount });
@@ -198,6 +198,14 @@ export function settleTimer(S, nowMs) {
   S.entries.push({ id: uid(), kind: 'session', date: iso(new Date(t.end)), mins: t.mins, label: '' });
   t.st = 'done';
   return true;
+}
+
+/* ---------- Pomodoros: one session record each, whether timed here or logged by hand ---------- */
+export const pomosOn = (S, date) => S.entries.filter(e => e.kind === 'session' && e.date === date).length;
+export function setPomos(S, date, n) {
+  const l = S.entries.filter(e => e.kind === 'session' && e.date === date), extra = new Set(l.slice(n));
+  S.entries = S.entries.filter(e => !extra.has(e));
+  for (let i = l.length; i < n; i++) S.entries.push({ id: uid(), kind: 'session', date, mins: 25, label: '' });
 }
 
 /* ---------- undo: the difference between two states ---------- */

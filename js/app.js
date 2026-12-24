@@ -4,7 +4,7 @@ import { today, monthOf, settleTimer } from './logic.js';
 import { tabRow, tabView, current, C } from './tabs.js';
 import { backupDue, saveSettings } from './more.js';
 import './blocks/todo.js'; import './blocks/rhythm.js'; import './blocks/trackers.js'; import './blocks/general.js';
-import { tick } from './blocks/work.js';
+import { tick, again } from './blocks/work.js';
 import './blocks/day.js'; import './blocks/money.js';
 
 const keyOf = i => `${i.form?.dataset.f}|${i.form?.dataset.x}|${i.name}`;
@@ -44,7 +44,7 @@ document.addEventListener('visibilitychange', async () => {
   // Coming back after a while counts as opening the app: start on today.
   const home = !$('#dlg').open && (turned || Date.now() - left > 15 * 6e4);
   if (home) { ui.sel = today(); ui.grid = ''; ui.calMonth = monthOf(ui.sel); ui.tab = 'today'; scrollTo(0, 0); }
-  if (settled || turned) commit(); else if (changed || home) render();
+  if (settled || turned) { commit(); again(); } else if (changed || home) render();
   registration?.update().catch(() => {});
 });
 

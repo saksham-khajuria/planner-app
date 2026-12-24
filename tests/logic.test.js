@@ -124,7 +124,7 @@ test('version 1 data upgrades without losing anything', () => {
   old.tabs[0].blocks = T(['summary', 'week', 'cards', 'due', 'schedule', 'coming', 'notes']); old.tabs[3].blocks = old.tabs[3].blocks.slice(1);
   old.entries = [{ id: 'd', kind: 'did', date: '2026-12-28', ref: 'gym', note: 'legs', mins: 45 }];
   old.items = [{ id: 'gym', kind: 'rhythm', title: 'Gym', per: 'week', n: 3, block: old.tabs[3].blocks[0].id, from: '2026-12-24' }];
-  const S = tidy(old); eq(S.v, 3); eq(S.entries[0].itemId, 'gym'); eq(L.didDates(S, 'gym'), ['2026-12-28']);
+  const S = tidy(old); eq(S.v, 4); eq(S.entries[0].itemId, 'gym'); eq(L.didDates(S, 'gym'), ['2026-12-28']);
   eq(S.tabs[0].blocks.map(b => b.type), ['summary', 'week', 'didrow', 'top3', 'schedule', 'due', 'cards', 'donelist', 'coming', 'grid', 'notes']);
   eq([S.tabs[0].blocks[1].id, S.tabs[3].blocks[0].type, S.tabs[3].blocks.length], ['week1', 'grid', 5]); eq(tidy(S), S);
   old.tabs[0].blocks = T(['notes', 'due', 'summary']); eq(tidy(old).tabs[0].blocks.slice(0, 3).map(b => b.type), ['notes', 'due', 'summary']);
@@ -142,4 +142,14 @@ test('a one-time to-do becomes a daily activity with a separate tick per date', 
   eq(L.didDates(S, 'g'), ['2026-12-23']); eq(L.couldRepeat(S), []); eq(tidy(S), S);
   did(S, 'g', '2026-12-15'); S.entries = S.entries.filter(e => e.date !== '2026-12-15'); eq(L.didDates(S, 'g'), ['2026-12-23']);
   for (const d of ['2026-12-24', '2026-12-25']) eq(L.dueOn(S.items[0], L.didDates(S, 'g'), d, '2026-12-25'), true);
+});
+test('Pomodoros can be set by number for one day without touching another', () => {
+  const S = blank(), on = d => L.pomosOn(S, d); L.setPomos(S, '2026-12-23', 5); L.setPomos(S, '2026-12-22', 2); eq([on('2026-12-23'), on('2026-12-22')], [5, 2]);
+  S.entries[0].label = 'Report'; L.setPomos(S, '2026-12-23', 3); eq([on('2026-12-23'), on('2026-12-22'), S.entries[0].label], [3, 2, 'Report']);
+  L.setPomos(S, '2026-12-23', 0); eq([on('2026-12-23'), on('2026-12-22')], [0, 2]); eq(L.doneOn(S, '2026-12-22')[0].title, '2 Pomodoros'); eq(tidy(S), S);
+});
+test('version 3 Work tab gains the count and moves the timer to the end', () => {
+  const old = JSON.parse(JSON.stringify(blank())), w = old.tabs[1], T = l => l.map(type => ({ id: type + '1', type, title: 'x', today: false })); old.v = 3;
+  w.blocks = T(['next', 'top3', 'timer', 'projects']); eq(tidy(old).tabs[1].blocks.map(b => b.type), ['next', 'pomos', 'top3', 'projects', 'timer']);
+  w.blocks = T(['projects', 'top3']); eq(tidy(old).tabs[1].blocks.map(b => b.type), ['pomos', 'projects', 'top3']);
 });
