@@ -8,7 +8,8 @@ const now = '2026-12-23', eq = assert.deepEqual;
 function setup() {
   const S = blank(), life = S.tabs.find(t => t.id === 'life').blocks;
   S.tabs.push({ id: 'h', name: 'Health', icon: 'drop', color: 'slate', blocks: [block('counter', 'Water'), block('rating', 'Mood'), block('tracker', 'Vitamins'), block('todo', 'List')] });
-  S.items.push({ id: 'gym', kind: 'rhythm', title: 'Gym', per: 'week', n: 3, block: life[1].id, from: '' }, { id: 'rent', kind: 'bill', title: 'Rent', amount: 900, day: 1, from: '2026-01' });
+  S.tabs[0].blocks.push(block('top3', 'Top 3'));
+  S.items.push({ id: 'gym', kind: 'rhythm', title: 'Gym', per: 'week', n: 3, block: life[0].id, from: '' }, { id: 'rent', kind: 'bill', title: 'Rent', amount: 900, day: 1, from: '2026-01' });
   return S;
 }
 test('every command from the spec and plan works', () => {
@@ -56,4 +57,9 @@ test('an exact name beats a partial match', () => {
 test('instructions carry names but no amounts or notes', () => {
   const S = setup(); S.items.push({ id: 'n', kind: 'note', text: 'SECRET' }); const t = instructions(S, now);
   assert.match(t, /Gym/); assert.match(t, /Health/); assert.doesNotMatch(t, /900|SECRET/);
+});
+test('steps can be added and done by command, and the last finished task clears its project', () => {
+  const S = setup(), r = runLog('task | App | Login\nstep | login | Build form\nstep | login | Test it\nstepdone | login | build | on 2026-12-22\nstepdone | login | nope', S, now);
+  eq(r.results.map(x => x.ok), [true, true, true, true, false]); const t = r.state.items.find(i => i.title === 'Login'); eq(t.subs.map(s => s.done), ['2026-12-22', '']); eq(r.dates, ['2026-12-22']);
+  const n = runLog('done | login', r.state, now).state; eq(n.items.some(i => i.kind === 'project'), false);
 });

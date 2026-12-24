@@ -1,5 +1,5 @@
 // Turns pasted commands into changes. Plain code: no AI, no network. It works on a copy, so a preview changes nothing.
-import { isDate, isTime, today as realToday, uid, topFor, countFor, billPaid, cents, catsOf, catName, PRI, monthOf } from './logic.js';
+import { isTask, finishTask, isDate, isTime, today as realToday, uid, topFor, countFor, billPaid, cents, catsOf, catName, PRI, monthOf } from './logic.js';
 
 class Problem extends Error {}
 const fail = m => { throw new Problem(m); };
@@ -42,7 +42,8 @@ const COMMANDS = {
   done(S, [name, ...p], now) {
     const x = extras(p, ['on'], now); none(x.rest);
     const t = find(S.items.filter(i => i.kind === 'todo' && !i.done), name, 'open task');
-    t.done = x.date; return [`Done: ${t.title}${when(x.date, now)}`, x.date];
+    if (isTask(t)) finishTask(S, t, x.date); else t.done = x.date;
+    return [`Done: ${t.title}${when(x.date, now)}`, x.date];
   },
   task(S, [project, title, ...p], now) {
     need(project, 'project'); need(title, 'task title');
@@ -52,8 +53,16 @@ const COMMANDS = {
     S.items.push(newTodo({ title, project: pr.id, due: x.due, pri: x.pri }));
     return [`Task in ${pr.title}${made}: ${title}${x.due ? `, due ${x.due}` : ''}${x.pri ? `, ${PRI[x.pri]}` : ''}`];
   },
+  step(S, [task, title, ...p]) {
+    none(p); need(title, 'step'); const t = find(S.items.filter(i => isTask(i) && !i.done), task, 'open task');
+    (t.subs ??= []).push({ id: uid(), title, done: '' }); return [`Step in ${t.title}: ${title}`];
+  },
+  stepdone(S, [task, title, ...p], now) {
+    const x = extras(p, ['on'], now); none(x.rest); const t = find(S.items.filter(i => isTask(i) && !i.done), task, 'open task'), s = find((t.subs || []).filter(i => !i.done), title, 'open step');
+    s.done = x.date; return [`Step done in ${t.title}: ${s.title}${when(x.date, now)}`, x.date];
+  },
   top3(S, [name, ...p], now) {
-    none(p);
+    none(p); if (!S.tabs.some(t => t.blocks.some(b => b.type === 'top3'))) fail('Add a Top 3 block to a tab first');
     const t = find(S.items.filter(i => i.kind === 'todo' && !i.done), name, 'open task');
     if (t.top === now) fail(`"${t.title}" is already in today's top 3`);
     if (topFor(S, now).length >= 3) fail("Today's top 3 is full");
@@ -135,8 +144,9 @@ Reply with one code block only: one command per line, no other text. Use | betwe
 pomodoro | number of 25-minute sessions | what on
 done | open task title
 task | Project | Task title | due 2026-12-26 | high
-top3 | open task title
-did | activity | short note | 45 min
+step | open task title | step
+stepdone | open task title | step title
+${S.tabs.some(t => t.blocks.some(b => b.type === 'top3')) ? 'top3 | open task title\n' : ''}did | activity | short note | 45 min
 todo | List | Title | due 2027-01-10
 add | Tab | Title | due 2027-01-10
 event | 2026-12-24 11:00 | Title | work
@@ -146,7 +156,7 @@ spent | 12.50 | Food | what it was
 paid | bill name
 log | Tab | Tracker | number
 
-Optional: due and low/medium/high on task, todo and add. Add "| on 2026-12-22" to did, done, pomodoro, spent or log for a past day. Events are work or personal. Spending categories: ${catsOf(S).join(', ')}, or a new one if none fits.
+Optional: due and low/medium/high on task, todo and add. Add "| on 2026-12-22" to did, done, stepdone, pomodoro, spent or log for a past day. Events are work or personal. Spending categories: ${catsOf(S).join(', ')}, or a new one if none fits.
 
 Tabs: ${S.tabs.map(t => t.name).join(', ')}
 Projects: ${names('project')}

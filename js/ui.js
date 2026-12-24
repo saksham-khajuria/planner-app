@@ -34,7 +34,10 @@ export const time = t => { if (!t) return ''; const [h, m] = t.split(':'); retur
 export const cash = n => { try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: S.settings.currency }).format(n); } catch { return n.toFixed(2); } };
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-export const ui = { tab: 'today', sel: today(), month: today().slice(0, 7), calMonth: today().slice(0, 7), calView: 'month', enter: true, grid: '', type: 'task', list: '' };
+export const ui = { tab: 'today', sel: today(), month: today().slice(0, 7), calMonth: today().slice(0, 7), calView: 'month', enter: true, grid: '', type: 'task', list: '', pages: [] };
+// A tile opens a page inside the tab: x is 'kind|id'.
+export const tile = (x, title, sub, p = null, over = '') => html`<button class="card tile" data-a="page" data-x="${x}">${over ? html`<span class="lab">${over}</span>` : ''}<b>${title}</b><small>${sub}</small>${p === null ? '' : html`<span class="bar" aria-hidden="true"><i style="width:${Math.round(p * 100)}%"></i></span>`}</button>`;
+export const PAGES = {};              // page kind -> id => { title, body, edit, nav }, or nothing if it is gone
 export const A = {}, F = {};          // actions for taps, and for submitted forms
 export const BLOCKS = {};             // block type -> { name, desc, render, stat }
 let draw = () => {};
@@ -71,7 +74,7 @@ A.close = close;
 const field = f => {
   if (f.type === 'check') return html`<label class="chk"><input type="checkbox" name="${f.name}" ${f.value ? html`checked` : ''}>${f.label}</label>`;
   if (f.type === 'icons' || f.type === 'colors') return html`<fieldset class="pick"><legend>${f.label}</legend>${f.options.map(o => html`<label><input type="radio" name="${f.name}" value="${o}" aria-label="${o}" ${o === f.value ? html`checked` : ''}>${f.type === 'icons' ? html`<span>${icon(o)}</span>` : html`<span class="sw" style="${col(o)}"></span>`}</label>`)}</fieldset>`;
-  if (f.type === 'cats') return html`<fieldset class="cats"><legend>${f.label}</legend><div class="chips">${f.options.map(o => html`<label><input type="radio" name="${f.name}" value="${o}" data-c="cat" ${o === f.value ? html`checked` : ''}><span class="chip">${o}</span></label>`)}</div><input class="fi" name="newcat" maxlength="30" placeholder="Or type a new category" aria-label="New category" autocomplete="off"><p id="caterr" role="alert"></p></fieldset>`;
+  if (f.type === 'cats') return html`<fieldset class="cats"><legend>${f.label}</legend><div class="chips">${f.options.map(o => html`<label><input type="radio" name="${f.name}" value="${o}" data-c="cat" ${o === f.value ? html`checked` : ''}><span class="chip">${o}</span></label>`)}</div><input class="fi" name="newcat" maxlength="30" placeholder="${f.hint || 'Or type a new category'}" aria-label="${f.hint || 'New category'}" autocomplete="off"><p id="caterr" role="alert"></p></fieldset>`;
   if (f.type === 'select') return html`<label>${f.label}<select class="fi" name="${f.name}">${f.options.map(([v, l]) => html`<option value="${v}" ${String(v) === String(f.value) ? html`selected` : ''}>${l}</option>`)}</select></label>`;
   if (f.type === 'area') return html`<label>${f.label}<textarea class="fi" name="${f.name}" ${f.required ? html`required` : ''}>${'\n' + (f.value ?? '')}</textarea></label>`;
   return html`<label>${f.label}<input class="fi" name="${f.name}" type="${f.type || 'text'}" value="${f.value ?? ''}" ${f.required ? html`required` : ''} ${f.min !== undefined ? html`min="${f.min}"` : ''} ${f.max !== undefined ? html`max="${f.max}"` : ''} ${f.step ? html`step="${f.step}" inputmode="decimal"` : f.type === 'number' ? html`inputmode="numeric"` : ''} maxlength="300" autocomplete="off" ${f.focus ? html`autofocus` : ''}></label>`;

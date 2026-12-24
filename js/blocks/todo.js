@@ -1,7 +1,7 @@
 import { S } from '../db.js';
 import { html, A, F, BLOCKS, card, check, ib, icon, empty, addForm, commit, undoable, toast, edit, item, add, ui, col, md, plural, render } from '../ui.js';
 import { bar } from '../charts.js';
-import { today, byTodo, PRI, pct, topFor } from '../logic.js';
+import { today, byTodo, PRI, pct, topFor, isTask, pruneProject } from '../logic.js';
 
 const PCOL = ['', 'sage', 'peach', 'coral'];
 export const actDay = () => (ui.sel > today() ? today() : ui.sel); // ticks on a future day count for today
@@ -19,7 +19,7 @@ export function todoList(list, key, star) {
   return html`<ul>${[...open, ...recent, ...(shown ? old : [])].map(x => todoRow(x, star))}</ul>${old.length ? html`<button class="btn" data-a="showDone" data-x="${key}">${shown ? 'Hide' : 'Show'} ${old.length} finished</button>` : ''}`;
 }
 A.showDone = k => { ui['open' + k] = !ui['open' + k]; render(); };
-A.todo = id => { const x = item(id), d = actDay(), was = x.done; undoable(was ? `${x.title}: not done` : `${x.title}: done`, () => { x.done = was ? '' : d; }, [d, was, x.due].filter(k => k && k <= today())); };
+A.todo = id => { const x = item(id); if (isTask(x)) return A[x.done ? 'reopen' : 'finish'](id); const d = actDay(), was = x.done; undoable(was ? `${x.title}: not done` : `${x.title}: done`, () => { x.done = was ? '' : d; }, [d, was, x.due].filter(k => k && k <= today())); };
 A.star = id => {
   const x = item(id);
   if (x.top === ui.sel) x.top = '';
@@ -29,7 +29,7 @@ A.star = id => {
 A.editTodo = id => {
   const x = item(id), lists = S.tabs.flatMap(t => t.blocks.filter(b => ['todo', 'area'].includes(b.type)).map(b => ['b:' + b.id, `${t.name}: ${b.title}`]));
   const projects = [['p:', 'Work: no project'], ...S.items.filter(i => i.kind === 'project').map(p => ['p:' + p.id, 'Work: ' + p.title])];
-  edit('Edit to-do', [{ name: 'title', label: 'Title', value: x.title, required: true }, { name: 'due', label: 'Due date (optional)', type: 'date', value: x.due }, { name: 'note', label: 'Note (optional)', value: x.note },
+  edit(isTask(x) ? 'Edit task' : 'Edit to-do', [{ name: 'title', label: 'Title', value: x.title, required: true }, { name: 'due', label: 'Due date (optional)', type: 'date', value: x.due }, { name: 'note', label: 'Note (optional)', value: x.note },
     { name: 'pri', label: 'Priority', type: 'select', value: x.pri, options: [[0, 'None'], [1, 'Low'], [2, 'Medium'], [3, 'High']] },
     { name: 'home', label: 'List', type: 'select', value: x.project !== undefined ? 'p:' + x.project : 'b:' + x.block, options: [...projects, ...lists] }],
   v => {
@@ -37,7 +37,7 @@ A.editTodo = id => {
     const old = x.due; x.title = v.title; x.due = v.due; x.note = v.note; x.pri = +v.pri;
     if (v.home[0] === 'p') { x.project = v.home.slice(2); x.block = ''; } else { delete x.project; x.block = v.home.slice(2); }
     commit(old, x.due);
-  }, { extra: S.tabs.some(t => t.blocks.some(b => b.type === 'area' && b.id === x.block)) && x.project === undefined ? html`<button type="button" class="btn" style="margin-top:12px" data-a="daily" data-x="${id}">Repeat every day</button>` : '', del: () => undoable('To-do deleted', () => { S.items = S.items.filter(i => i !== x); }, [x.due, x.done]) });
+  }, { extra: S.tabs.some(t => t.blocks.some(b => b.type === 'area' && b.id === x.block)) && x.project === undefined ? html`<button type="button" class="btn" style="margin-top:12px" data-a="daily" data-x="${id}">Track it as an activity</button>` : '', del: () => undoable(`${x.title}: deleted`, () => { S.items = S.items.filter(i => i !== x); if (isTask(x)) pruneProject(S, x.project); }, [x.due, x.done]) });
 };
 export const newTodo = o => add({ kind: 'todo', block: '', due: '', pri: 0, done: '', note: '', top: '', topAt: 0, ...o });
 F.todo = (v, id) => { if (v.title) { newTodo({ title: v.title, block: id }); commit(); return true; } };

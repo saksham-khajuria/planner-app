@@ -54,7 +54,7 @@ function importBackup(text) {
   let n; try { n = tidy(JSON.parse(text)); } catch (e) { return toast(e instanceof SyntaxError ? 'That file is not a Planner backup.' : e.message); }
   ask('Import this backup?', `It has ${plural(n.tabs.length, 'tab')}, ${plural(n.items.length, 'item')} and ${plural(n.entries.length, 'log entry').replace('entrys', 'entries')}${n.manual ? ', plus your manual' : ''}. It replaces everything in the app now.`, 'Replace', async () => {
     try { await keepCopy(); } catch { return toast('Import stopped: the phone could not save a safety copy.'); }
-    n.rev = S.rev; replace(n); ui.tab = 'today'; ui.sel = today(); commit(); toast('Backup imported');
+    n.rev = S.rev; replace(n); ui.tab = 'today'; ui.pages = []; ui.sel = today(); commit(); toast('Backup imported');
   });
 }
 

@@ -11,8 +11,8 @@ export const isMonth = s => typeof s === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.t
 export const isTime = s => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 export const addDays = (s, n) => { const d = toDate(s); d.setDate(d.getDate() + n); return iso(d); };
 export const daysBetween = (a, b) => Math.round((toDate(b) - toDate(a)) / 864e5);
-export const monday = s => addDays(s, -((toDate(s).getDay() + 6) % 7));
-export const weekOf = s => { const m = monday(s); return Array.from({ length: 7 }, (_, i) => addDays(m, i)); };
+export const weekStart = s => addDays(s, -toDate(s).getDay()); // weeks run Sunday to Saturday
+export const weekOf = s => { const m = weekStart(s); return Array.from({ length: 7 }, (_, i) => addDays(m, i)); };
 export const monthOf = s => s.slice(0, 7);
 export const addMonths = (m, n) => { const [y, mo] = m.split('-').map(Number); return iso(new Date(y, mo - 1 + n, 1, 12)).slice(0, 7); };
 export const daysInMonth = m => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo, 0, 12).getDate(); };
@@ -21,8 +21,8 @@ export const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 /* ---------- rhythms ---------- */
-export const periodStart = (per, date) => (per === 'week' ? monday(date) : monthOf(date) + '-01');
-export const nextPeriod = (per, date) => (per === 'week' ? addDays(monday(date), 7) : addMonths(monthOf(date), 1) + '-01');
+export const periodStart = (per, date) => (per === 'week' ? weekStart(date) : monthOf(date) + '-01');
+export const nextPeriod = (per, date) => (per === 'week' ? addDays(weekStart(date), 7) : addMonths(monthOf(date), 1) + '-01');
 export const didDates = (S, id) => [...new Set(S.entries.filter(e => e.kind === 'did' && e.itemId === id).map(e => e.date))].sort();
 
 // The day a rhythm is next due, given the dates it was done. null means never done: due now.
@@ -39,20 +39,20 @@ export function nextDue(r, dates) {
 }
 // Was it due on this date, judging only by what had been done before it?
 export function dueOn(r, dates, date, now) {
-  if (date < (r.from || '')) return false;
+  if (r.per === 'any' || date < (r.from || '')) return false; // no target: never due
   const due = nextDue(r, dates.filter(d => d < date));
   if (date > now) return due === date;
   return due === null || due <= date;
 }
-export const rhythmText = r => r.per === 'days' ? (r.n === 1 ? 'every day' : `every ${r.n} days`)
+export const rhythmText = r => r.per === 'any' ? 'no target' : r.per === 'days' ? (r.n === 1 ? 'every day' : `every ${r.n} days`)
   : `${r.n === 1 ? 'once' : r.n === 2 ? 'twice' : r.n + ' times'} a ${r.per}`;
 
 // Undated one-time to-dos in an area, such as "Gym", that may really be meant to repeat.
 export const couldRepeat = S => { const areas = new Set(S.tabs.flatMap(t => t.blocks).filter(b => b.type === 'area').map(b => b.id)); return S.items.filter(x => x.kind === 'todo' && x.project === undefined && !x.due && !x.note && areas.has(x.block)); };
-// Turn a one-time to-do into a daily activity with its own tick on every date. The day it was finished stays recorded.
-export function makeDaily(S, id, now) {
+// Turn a one-time to-do into an activity with its own tick on every date. The day it was finished stays recorded.
+export function makeActivity(S, id, now) {
   const i = S.items.findIndex(x => x.id === id), x = S.items[i];
-  S.items[i] = { id: x.id, kind: 'rhythm', title: x.title, block: x.block, per: 'days', n: 1, from: x.done && x.done < now ? x.done : now };
+  S.items[i] = { id: x.id, kind: 'rhythm', title: x.title, block: x.block, per: 'any', n: 1, from: x.done && x.done < now ? x.done : now };
   if (x.done) S.entries.push({ id: uid(), kind: 'did', itemId: x.id, date: x.done, note: x.note || '', mins: 0 });
 }
 
@@ -64,8 +64,42 @@ export function todoOn(x, date, now) {
   return x.due === date || (x.due < date && (x.done ? x.done === date : date === now));
 }
 
+/* ---------- work: project > task > steps ---------- */
+export const isTask = x => x.kind === 'todo' && x.project !== undefined;
+export const openTasks = (S, project) => S.items.filter(x => isTask(x) && !x.done && (project === undefined || x.project === project));
+export const projectOf = (S, x) => S.items.find(p => p.kind === 'project' && p.id === x.project)?.title || x.was || '';
+export const progress = x => (x.done ? 1 : x.subs?.length ? x.subs.filter(s => s.done).length / x.subs.length : 0);
+export const projectProgress = (S, id) => { const l = S.items.filter(x => isTask(x) && x.project === id); return l.length ? l.reduce((a, x) => a + progress(x), 0) / l.length : 0; };
+// The share of a task done on one day. Finishing a task also counts the steps that were still open.
+export const madeOn = (x, date) => (x.subs?.length ? x.subs.filter(s => (s.done || x.done) === date).length / x.subs.length : x.done === date ? 1 : 0);
+export const workOn = (S, date) => S.items.filter(isTask).map(x => ({ x, made: madeOn(x, date), finished: x.done === date, steps: (x.subs || []).filter(s => s.done === date).map(s => s.title) })).filter(w => w.made || w.finished);
+export const share = n => `+${Math.max(1, Math.round(n * 100))}%`;
+// "1 done, +10%": finished tasks, then progress on the ones still open.
+export function workText(l) {
+  const f = l.filter(w => w.finished).length, p = l.filter(w => !w.finished).reduce((a, w) => a + w.made, 0);
+  return [f && `${f} done`, p && share(p)].filter(Boolean).join(', ');
+}
+// A day's work goal is one task's worth of progress, or more when more tasks are due. Extra work never lowers it.
+export function workScore(S, date, now) {
+  const l = workOn(S, date), due = S.items.filter(x => isTask(x) && todoOn(x, date, now)).length;
+  if (!l.length && !due && !(date === now && openTasks(S).length)) return null;
+  const all = Math.max(1, due), sum = l.reduce((a, w) => a + (w.finished ? 1 : w.made), 0);
+  return { done: Math.round(Math.min(all, sum) * 100) / 100, all };
+}
+// A project goes away with its last open task. Finished tasks remember its name for the day they were done.
+export function pruneProject(S, id) {
+  const p = S.items.find(x => x.kind === 'project' && x.id === id); if (!p || openTasks(S, id).length) return false;
+  for (const x of S.items) if (isTask(x) && x.project === id) x.was = p.title;
+  S.items = S.items.filter(x => x !== p); return true;
+}
+export function finishTask(S, x, date) { x.done = date; if (S.focus === x.id) S.focus = ''; return pruneProject(S, x.project); }
+export function reopenTask(S, x) {
+  x.done = '';
+  if (x.project && !S.items.some(p => p.id === x.project)) S.items.push({ id: x.project, kind: 'project', title: x.was || 'Project' });
+}
+
 /* ---------- day score ---------- */
-const itemOf = (S, x) => ({ key: x.id, kind: 'todo', title: x.title, on: !!x.done, a: 'todo', x: x.id, due: x.due, done: x.done, note: x.note });
+const itemOf = (S, x) => ({ key: x.id, kind: 'todo', task: isTask(x), title: x.title, on: !!x.done, a: 'todo', x: x.id, due: x.due, done: x.done, note: x.note });
 export const countFor = (S, ref, date) => S.entries.find(e => e.kind === 'count' && e.ref === ref && e.date === date)?.n || 0;
 export const rateFor = (S, ref, date) => S.entries.find(e => e.kind === 'rate' && e.ref === ref && e.date === date)?.n || 0;
 export const trackOn = (S, ref, date) => S.entries.some(e => e.kind === 'track' && e.ref === ref && e.date === date);
@@ -99,8 +133,9 @@ export const eventsOn = (S, date) => S.items.filter(x => x.kind === 'event' && x
 export function scoreGroups(S, date, now) {
   const seen = new Set();
   const out = S.tabs.map(t => {
-    const items = tabItems(S, t, date, now).filter(i => !seen.has(i.key) && seen.add(i.key));
-    return { name: t.name, color: t.color, done: items.filter(i => i.on).length, all: items.length };
+    const items = tabItems(S, t, date, now).filter(i => !i.task && !seen.has(i.key) && seen.add(i.key));
+    const w = (t.id === 'work' && t.blocks.some(b => b.type === 'projects' && b.today) && workScore(S, date, now)) || { done: 0, all: 0 };
+    return { name: t.name, color: t.color, done: items.filter(i => i.on).length + w.done, all: items.length + w.all };
   }).filter(g => g.all);
   const sched = [...scheduleFor(S, date, now), ...eventsOn(S, date)];
   if (sched.length) out.push({ name: 'Schedule', color: 'slate', done: sched.filter(s => s.done).length, all: sched.length });
@@ -123,7 +158,8 @@ export const scoredSince = (S, date, now) => [date, ...Object.keys(S.days).filte
 // Everything finished or logged on a date, whichever screen it came from.
 export function doneOn(S, date) {
   const item = id => S.items.find(x => x.id === id), block = id => S.tabs.flatMap(t => t.blocks).find(b => b.id === id), out = [];
-  for (const x of S.items) if ((x.kind === 'todo' || x.kind === 'event') && x.done === date) out.push({ kind: x.kind, id: x.id, title: x.title, sub: x.kind === 'event' ? 'Event' : 'Task', note: x.note });
+  for (const w of workOn(S, date)) out.push({ kind: 'work', id: w.x.id, title: w.x.title, finished: w.finished, sub: [w.finished ? 'Task finished' : `${share(w.made)} of the task`, projectOf(S, w.x)].filter(Boolean).join(' · '), note: w.steps.join(', ') });
+  for (const x of S.items) if (!isTask(x) && (x.kind === 'todo' || x.kind === 'event') && x.done === date) out.push({ kind: x.kind, id: x.id, title: x.title, sub: x.kind === 'event' ? 'Event' : 'To-do', note: x.note });
   for (const s of S.days[date]?.schedule || []) if (s.done) out.push({ kind: 'slot', id: s.id, title: s.title, sub: 'Time block' });
   const es = S.entries.filter(e => e.date === date), of = k => es.filter(e => e.kind === k);
   for (const e of of('did')) if (item(e.itemId)) out.push({ kind: 'did', id: e.id, title: item(e.itemId).title, sub: 'Activity', note: e.note, mins: e.mins });
@@ -137,18 +173,19 @@ export function doneOn(S, date) {
 // How often a rhythm was done against its target, for the week starting on `mon`.
 export function tally(r, dates, mon) {
   const end = addDays(mon, 6), within = from => dates.filter(d => d >= from && d <= end).length;
+  if (r.per === 'any') return { n: within(mon), of: 0, span: '' };
   if (r.per === 'week') return { n: within(mon), of: r.n, span: '' };
   if (r.per === 'month') return { n: dates.filter(d => monthOf(d) === monthOf(end) && d <= end).length, of: r.n, span: 'this month' };
   return r.n <= 7 ? { n: within(mon), of: Math.floor(7 / r.n), span: '' } : { n: within(addDays(end, 1 - r.n)), of: 1, span: `in ${r.n} days` };
 }
 export function markers(S, date) {
   const l = onDay(S, date);
-  return { events: l.filter(x => x.kind === 'event' || x.kind === 'goal').length, tasks: l.filter(x => x.kind === 'todo' || x.kind === 'bill').length, did: new Set(S.entries.filter(e => e.kind === 'did' && e.date === date).map(e => e.itemId)).size };
+  return { events: l.filter(x => x.kind === 'event' || x.kind === 'goal').length, tasks: l.filter(x => x.kind === 'todo' || x.kind === 'bill').length };
 }
 
 /* ---------- chart data ---------- */
 export const lastDays = (date, n) => Array.from({ length: n }, (_, i) => addDays(date, i - n + 1));
-export const lastWeeks = (date, n) => Array.from({ length: n }, (_, i) => addDays(monday(date), 7 * (i - n + 1)));
+export const lastWeeks = (date, n) => Array.from({ length: n }, (_, i) => addDays(weekStart(date), 7 * (i - n + 1)));
 export const perWeek = (entries, date, n) => lastWeeks(date, n).map(m => ({ from: m, n: entries.filter(e => e.date >= m && e.date <= addDays(m, 6)).length }));
 export function streak(dates, now) {
   const set = new Set(dates); let d = set.has(now) ? now : addDays(now, -1), n = 0;

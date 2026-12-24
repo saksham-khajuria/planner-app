@@ -20,6 +20,9 @@ npm run stamp                 # run before every push: updates the offline file 
 - `js/blocks/` holds the blocks. A tab is a saved list of blocks, so a new block type works in every tab.
 - The selected date is one shared value, `ui.sel`; every tab reads it and can open the day view with `openDay`.
 - Activity history is stored as records (`itemId`, `date`, optional `note`). Last done, next due and the tracker are worked out from them.
+- Work is project > task > steps. A step stores the date it was done, so each day's share of a task is worked out from the steps. Finishing a project's last task removes the project; finished tasks keep its name.
+- Weeks run Sunday to Saturday. An activity with no target is never due and only adds to a day.
+- Tiles open pages: register one in `PAGES` and link to it with `tile('kind|id', ...)`.
 - To add a block type: register it in `BLOCKS`, and list it in `js/state.js`.
 
 Never commit a backup file or real entries.

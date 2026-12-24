@@ -1,16 +1,16 @@
 import { S } from '../db.js';
-import { html, A, F, BLOCKS, card, check, ib, icon, empty, addForm, commit, undoable, since, form, edit, item, add, ui, md, short, close, render as redraw } from '../ui.js';
+import { html, A, F, BLOCKS, PAGES, card, check, tile, plural, ib, icon, empty, addForm, commit, undoable, since, form, edit, item, add, ui, md, short, close, render as redraw } from '../ui.js';
 import { bars } from '../charts.js';
-import { today, didDates, nextDue, rhythmText, weekOf, perWeek, tally, monday, daysBetween, pct, uid, makeDaily } from '../logic.js';
+import { today, didDates, nextDue, rhythmText, weekOf, perWeek, tally, weekStart, daysBetween, pct, uid, makeActivity } from '../logic.js';
 import { todoList, actDay, newTodo } from './todo.js';
 
 const did = id => S.entries.filter(e => e.kind === 'did' && e.itemId === id);
 const latest = id => did(id).sort((a, b) => a.date.localeCompare(b.date)).pop();
 function rhythmRow(r) {
   const dates = didDates(S, r.id), last = latest(r.id), due = nextDue(r, dates), now = today();
-  const next = due === null || due <= now ? 'due now' : `next ${md(due)}`;
-  const t = tally(r, dates, monday(ui.sel));
-  return html`<li class="row">${ui.sel > now ? html`<span class="ck" style="opacity:.35"></span>` : check(dates.includes(ui.sel), 'did', r.id, r.title)}<button class="t" data-a="editRhythm" data-x="${r.id}">${r.title}<small>${rhythmText(r)} · ${next}</small>${last ? html`<small>Last ${md(last.date)}${last.note ? `: ${last.note}` : ''}${last.mins ? ` (${last.mins} min)` : ''}</small>` : ''}</button><span class="mut sm num">${t.n}/${t.of}</span>${last ? ib('pen', `Note for ${r.title}`, 'didNote', last.id) : ''}</li>`;
+  const next = r.per === 'any' ? '' : due === null || due <= now ? ' · due now' : ` · next ${md(due)}`;
+  const t = tally(r, dates, weekStart(ui.sel));
+  return html`<li class="row">${ui.sel > now ? html`<span class="ck" style="opacity:.35"></span>` : check(dates.includes(ui.sel), 'did', r.id, r.title)}<button class="t" data-a="editRhythm" data-x="${r.id}">${r.title}<small>${rhythmText(r)}${next}</small>${last ? html`<small>Last ${md(last.date)}${last.note ? `: ${last.note}` : ''}${last.mins ? ` (${last.mins} min)` : ''}</small>` : ''}</button><span class="mut sm num">${t.of ? `${t.n}/${t.of}` : t.n}</span>${last ? ib('pen', `Note for ${r.title}`, 'didNote', last.id) : ''}</li>`;
 }
 function toggle(id, d) {
   const old = did(id).filter(e => e.date === d);
@@ -21,35 +21,45 @@ function toggle(id, d) {
 }
 A.did = id => toggle(id, actDay());
 A.didNote = id => { const e = S.entries.find(x => x.id === id); if (!e) return; edit(`${item(e.itemId).title}, ${short(e.date)}`, [{ name: 'note', label: 'What did you do?', value: e.note }, { name: 'mins', label: 'Minutes (optional)', type: 'number', min: 0, max: 1440, value: e.mins || '' }], v => { e.note = v.note; e.mins = Math.min(1440, Math.max(0, Math.round(+v.mins || 0))); commit(e.date); }); };
-const per = [['day', 'Every day'], ['week', 'times a week'], ['month', 'times a month'], ['days', 'days apart']];
-const rhythmFields = r => [{ name: 'title', label: 'Activity', value: r?.title, required: true }, { name: 'per', label: 'Repeats', type: 'select', value: !r || (r.per === 'days' && r.n === 1) ? 'day' : r.per, options: per }, { name: 'n', label: 'How many (not used for every day)', type: 'number', min: 1, max: 365, value: r?.n ?? 3, required: true }];
-const read = v => (v.per === 'day' ? { title: v.title, per: 'days', n: 1 } : { title: v.title, per: v.per, n: Math.max(1, Math.min({ week: 7, month: 28, days: 365 }[v.per], Math.round(+v.n) || 1)) });
+const per = [['any', 'No target, just track it'], ['day', 'Every day'], ['week', 'times a week'], ['month', 'times a month'], ['days', 'days apart']];
+const rhythmFields = r => [{ name: 'title', label: 'Activity', value: r?.title, required: true }, { name: 'per', label: 'Target', type: 'select', value: !r ? 'any' : r.per === 'days' && r.n === 1 ? 'day' : r.per, options: per }, { name: 'n', label: 'How many', type: 'number', min: 1, max: 365, value: r?.n ?? 3, required: true }];
+const read = v => (v.per === 'day' ? { title: v.title, per: 'days', n: 1 } : { title: v.title, per: v.per, n: v.per === 'any' ? 1 : Math.max(1, Math.min({ week: 7, month: 28, days: 365 }[v.per], Math.round(+v.n) || 1)) });
 const areas = () => S.tabs.flatMap(t => t.blocks.filter(b => ['area', 'rhythm'].includes(b.type)).map(b => [b.id, `${t.name}: ${b.title}`]));
 A.newRhythm = block => form('New activity', [...rhythmFields(), ...(block ? [] : [{ name: 'home', label: 'Area', type: 'select', options: areas() }])], v => { if (!v.title) return false; add({ kind: 'rhythm', block: block || v.home, from: today(), ...read(v) }); commit(); });
-// The box at the foot of an area: daily unless "One time" is chosen.
+// The box at the foot of an area: an activity unless "One time" is chosen.
 A.areaKind = x => { const [id, k] = x.split('|'); ui['once' + id] = k === 'once'; redraw(); };
 F.area = (v, id) => {
   if (!v.title) return;
-  if (ui['once' + id]) { const d = ui.sel; newTodo({ title: v.title, block: id, due: d }); commit(d <= today() ? d : ''); } else { add({ kind: 'rhythm', block: id, title: v.title, per: 'days', n: 1, from: today() }); commit(); }
+  if (ui['once' + id]) { const d = ui.sel; newTodo({ title: v.title, block: id, due: d }); commit(d <= today() ? d : ''); } else { add({ kind: 'rhythm', block: id, title: v.title, per: 'any', n: 1, from: today() }); commit(); }
   return true;
 };
-A.daily = id => { close(); const x = item(id); undoable(`${x.title}: now on every day's list`, () => makeDaily(S, id, today()), since(x.done || today())); };
+A.daily = id => { close(); const x = item(id); undoable(`${x.title}: now tracked by day`, () => makeActivity(S, id, today()), since(x.done || today())); };
 A.editRhythm = id => { const r = item(id); edit('Edit activity', rhythmFields(r), v => { if (!v.title) return false; Object.assign(r, read(v)); commit(); }, { del: () => undoable('Activity deleted', () => { S.items = S.items.filter(i => i !== r); S.entries = S.entries.filter(e => e.itemId !== id); }) }); };
 
-function render(b, todos) {
-  const rs = S.items.filter(x => x.kind === 'rhythm' && x.block === b.id), ids = new Set(rs.map(r => r.id)), week = weekOf(ui.sel);
-  const list = todos ? S.items.filter(x => x.kind === 'todo' && x.block === b.id) : [];
-  const es = S.entries.filter(e => e.kind === 'did' && ids.has(e.itemId)), inWeek = es.filter(e => week.includes(e.date));
-  const touched = [...es.map(e => e.date), ...list.filter(x => x.done).map(x => x.done)].filter(d => d <= today()).sort(), last = touched.at(-1);
-  const status = !last ? '' : last >= weekOf(today())[0] ? 'Touched this week' : 'Not touched this week';
-  const ago = last ? daysBetween(last, today()) : 0;
-  const weekly = rs.filter(r => r.per === 'week'), goal = weekly.reduce((a, r) => a + r.n, 0), got = weekly.reduce((a, r) => a + Math.min(r.n, new Set(inWeek.filter(e => e.itemId === r.id).map(e => e.date)).size), 0);
-  const chart = b.chart || !todos;
-  return card(b, html`${last ? html`<p class="mut sm">${status} · ${ago === 0 ? 'last active today' : ago === 1 ? '1 day since last' : `${ago} days since last`}</p>` : ''}
-    ${chart && es.length ? html`<div class="stats"><div><span class="lab">Minutes this week</span><div class="big num">${inWeek.reduce((a, e) => a + e.mins, 0)}</div></div>${goal ? html`<div><span class="lab">Week's goal</span><div class="big num">${pct(got, goal)}%</div></div>` : ''}</div>` : ''}
-    ${rs.length ? html`<ul>${rs.map(rhythmRow)}</ul>` : empty(todos ? 'Nothing repeating yet. Add something you do often below.' : 'No activities yet. Tap + Activity to add something you repeat.')}
-    ${chart && es.length ? html`<h3>Per week</h3>${bars(perWeek(es, ui.sel, 8).map((w, i) => ({ n: w.n, label: `${+w.from.slice(5, 7)}/${+w.from.slice(8)}`, on: i === 7 })), `${b.title} per week`)}` : ''}
-    ${todos ? html`${list.length ? html`<h3>One-time to-dos</h3>` : ''}${todoList(list, b.id)}<div class="seg" style="margin-top:14px" role="group" aria-label="What to add">${[['daily', 'Every day'], ['once', 'One time']].map(([k, n]) => html`<button data-a="areaKind" data-x="${b.id}|${k}" aria-pressed="${(k === 'once') === !!ui['once' + b.id]}">${n}</button>`)}</div>${addForm('area', b.id, ui['once' + b.id] ? 'Add a one-time to-do' : 'Add an activity')}` : ''}`, html`<button class="btn" data-a="newRhythm" data-x="${b.id}">${icon('plus')}Activity</button>`);
+const inBlock = b => S.items.filter(x => x.kind === 'rhythm' && x.block === b.id);
+const logs = rs => { const ids = new Set(rs.map(r => r.id)); return S.entries.filter(e => e.kind === 'did' && ids.has(e.itemId)); };
+function stats(b, rs) {
+  const es = logs(rs); if (!es.length) return '';
+  const week = weekOf(ui.sel), inWeek = es.filter(e => week.includes(e.date)), mins = inWeek.reduce((a, e) => a + e.mins, 0), weekly = rs.filter(r => r.per === 'week'), goal = weekly.reduce((a, r) => a + r.n, 0);
+  const got = weekly.reduce((a, r) => a + Math.min(r.n, new Set(inWeek.filter(e => e.itemId === r.id).map(e => e.date)).size), 0);
+  return html`${mins || goal ? html`<div class="stats">${mins ? html`<div><span class="lab">Minutes this week</span><div class="big num">${mins}</div></div>` : ''}${goal ? html`<div><span class="lab">Week's goal</span><div class="big num">${pct(got, goal)}%</div></div>` : ''}</div>` : ''}
+    <h3>Per week</h3>${bars(perWeek(es, ui.sel, 8).map((w, i) => ({ n: w.n, label: `${+w.from.slice(5, 7)}/${+w.from.slice(8)}`, on: i === 7 })), `${b.title} per week`)}`;
 }
-BLOCKS.rhythm = { name: 'Rhythm', desc: 'Things you repeat, like 3 times a week', render: b => render(b, false) };
-BLOCKS.area = { name: 'Area', desc: 'Repeating activities and to-dos together', render: b => render(b, true) };
+BLOCKS.rhythm = { name: 'Rhythm', desc: 'Things you repeat, like 3 times a week', render: b => {
+  const rs = inBlock(b);
+  return card(b, html`${rs.length ? html`<ul>${rs.map(rhythmRow)}</ul>` : empty('No activities yet. Tap + Activity to add something you repeat.')}${stats(b, rs)}`, html`<button class="btn" data-a="newRhythm" data-x="${b.id}">${icon('plus')}Activity</button>`);
+} };
+
+/* an area, such as Fitness: a tile on the tab, and a page with its trackers and to-dos */
+BLOCKS.area = { name: 'Area', desc: 'A tile that opens activities and to-dos', render: b => {
+  const rs = inBlock(b), week = weekOf(ui.sel), n = r => new Set(did(r.id).map(e => e.date).filter(d => week.includes(d))).size, l = rs.filter(n), open = S.items.filter(x => x.kind === 'todo' && x.block === b.id && !x.done).length;
+  return tile(`area|${b.id}`, b.title, l.length ? `${l.map(r => `${r.title} ${n(r)}×`).join(', ')} this week` : rs.length ? 'Nothing yet this week' : open ? `${plural(open, 'to-do')} open` : 'Tap to add something');
+} };
+PAGES.area = id => {
+  const t = S.tabs.find(k => k.blocks.some(b => b.id === id)), b = t?.blocks.find(k => k.id === id); if (!b) return;
+  const rs = inBlock(b), todos = S.items.filter(x => x.kind === 'todo' && x.block === id), last = logs(rs).map(e => e.date).filter(d => d <= today()).sort().at(-1), ago = last ? daysBetween(last, today()) : 0, once = !!ui['once' + id], st = stats(b, rs);
+  return { title: b.title, color: t.color, nav: true, body: html`${BLOCKS.grid.rows({ id, title: 'Tracker' }, rs, last ? `Last active ${ago === 0 ? 'today' : ago === 1 ? 'yesterday' : `${ago} days ago`}` : '')}
+    ${todos.length ? html`<section class="card"><h2>To-dos</h2>${todoList(todos, id)}</section>` : ''}
+    <section class="card"><h2>Add to ${b.title}</h2><div class="seg" style="margin-top:12px" role="group" aria-label="What to add">${[['daily', 'Activity'], ['once', 'One-time to-do']].map(([k, n]) => html`<button data-a="areaKind" data-x="${id}|${k}" aria-pressed="${(k === 'once') === once}">${n}</button>`)}</div>${addForm('area', id, once ? 'Something to do once' : 'Something you do often')}</section>
+    ${st ? html`<section class="card">${st}</section>` : ''}` };
+};

@@ -1,26 +1,27 @@
 // The shape of the saved data, the starting tabs, and the check applied to every load and import.
-import { uid, today, isDate, isMonth, isTime, cents } from './logic.js';
+import { uid, today, isDate, isMonth, isTime, cents, pruneProject, scoreGroups } from './logic.js';
 
-export const VERSION = 6; // 2: activity records name their item as itemId; day view and tracker blocks. 3: daily checklist near the top of the day. 4: Pomodoro count in Work, timer at the end. 5: Money is an expense log, with your own categories. 6: tab order
+export const VERSION = 7; // 2: activity records name their item as itemId; day view and tracker blocks. 3: daily checklist near the top of the day. 4: Pomodoro count in Work, timer at the end. 5: Money is an expense log, with your own categories. 6: tab order. 7: tasks have steps, activities can have no target
 export const COLORS = { amber: '#D98E4A', sage: '#8DA585', rose: '#D9A0A6', coral: '#E58872', peach: '#F0B893', plum: '#A58AA8', slate: '#8A9FB0', sand: '#C9B58E' };
 export const ICONS = ['sun', 'case', 'cal', 'heart', 'coin', 'list', 'star', 'drop', 'book', 'leaf', 'target', 'music'];
 export const GENERAL = ['todo', 'rhythm', 'area', 'tracker', 'counter', 'rating', 'goal', 'events', 'notes'];
-export const SPECIAL = ['summary', 'week', 'top3', 'schedule', 'due', 'didrow', 'cards', 'donelist', 'coming', 'grid', 'next', 'pomos', 'projects', 'timer', 'calendar', 'monthlist', 'money', 'expenses', 'spending', 'bills'];
+export const SPECIAL = ['summary', 'week', 'top3', 'schedule', 'due', 'didrow', 'cards', 'donelist', 'coming', 'grid', 'focus', 'projects', 'pomos', 'worklog', 'timer', 'next', 'calendar', 'monthlist', 'money', 'expenses', 'spending', 'bills'];
 export const CAN_TODAY = ['todo', 'rhythm', 'area', 'tracker', 'counter', 'rating', 'top3', 'projects'];
 
 export const block = (type, title, extra = {}) => ({ id: uid(), type, title, today: false, ...(type === 'counter' ? { goal: 8 } : {}), ...extra });
 
-const DAY = ['summary', 'week', 'didrow', 'top3', 'schedule', 'due', 'cards', 'donelist', 'coming', 'grid', 'notes'];
+const DAY_V6 = ['summary', 'week', 'didrow', 'top3', 'schedule', 'due', 'cards', 'donelist', 'coming', 'grid', 'notes'];
+const DAY = ['summary', 'week', 'didrow', 'cards', 'due', 'donelist', 'schedule', 'coming', 'grid', 'notes'];
 const DAY_V2 = ['summary', 'week', 'top3', 'schedule', 'due', 'didrow', 'cards', 'donelist', 'coming', 'grid', 'notes'];
 const DAY_V1 = ['summary', 'week', 'cards', 'due', 'schedule', 'coming', 'notes'];
-const NEW = { top3: 'Top 3', didrow: 'Daily checklist', donelist: 'Done this day', grid: 'Tracker' };
+const NEW = { top3: 'Top 3', didrow: 'Log an activity', donelist: 'Done this day', grid: 'Tracker' };
 // Version 1 tabs gain the new blocks. The order changes only if it was never customised.
 function upgrade(tabs) {
   const day = tabs.find(t => t.id === 'today'), life = tabs.find(t => t.id === 'life');
   if (day) {
     const at = day.blocks.map(b => DAY_V1.indexOf(b.type)), plain = at.every((n, i) => n >= 0 && (!i || n > at[i - 1]));
     for (const [k, v] of Object.entries(NEW)) if (!day.blocks.some(b => b.type === k)) day.blocks.push(block(k, v));
-    if (plain) day.blocks.sort((a, b) => DAY.indexOf(a.type) - DAY.indexOf(b.type));
+    if (plain) day.blocks.sort((a, b) => DAY_V6.indexOf(a.type) - DAY_V6.indexOf(b.type));
     for (const b of day.blocks) if (b.type === 'due' && b.title === 'Due today') b.title = 'Due';
   }
   if (life && !life.blocks.some(b => b.type === 'grid')) life.blocks.unshift(block('grid', NEW.grid));
@@ -28,7 +29,7 @@ function upgrade(tabs) {
 // Version 2 kept the activities far down the page as "I did this". A customised order is left alone.
 function upgrade3(tabs) {
   const day = tabs.find(t => t.id === 'today'); if (!day) return;
-  if (day.blocks.map(b => b.type).join() === DAY_V2.join()) day.blocks.sort((a, b) => DAY.indexOf(a.type) - DAY.indexOf(b.type));
+  if (day.blocks.map(b => b.type).join() === DAY_V2.join()) day.blocks.sort((a, b) => DAY_V6.indexOf(a.type) - DAY_V6.indexOf(b.type));
   for (const b of day.blocks) if (b.type === 'didrow' && b.title === 'I did this') b.title = NEW.didrow;
 }
 // Version 3 had a large timer card in the middle of Work.
@@ -44,6 +45,23 @@ function upgrade5(tabs, raw) {
   money.blocks = money.blocks.filter(b => b.type !== 'money' && (b.type !== 'bills' || bills));
   for (const b of money.blocks) if (b.type === 'spending' && b.title === 'Where it went') b.title = 'By category';
 }
+// Work becomes project > task > steps; Today drops the top 3 and leads with what was done. A customised Today keeps its order.
+const RANK = ['focus', 'projects', 'pomos', '', 'next', 'worklog', 'timer'], rank = b => (RANK.includes(b.type) ? RANK.indexOf(b.type) : 3);
+const trackerLast = life => { const i = life.blocks.findIndex(b => b.type === 'grid'), n = life.blocks.findLastIndex(b => b.type === 'area'); if (i >= 0 && i < n) life.blocks.splice(n, 0, ...life.blocks.splice(i, 1)); };
+function upgrade7(tabs, raw) {
+  const get = id => tabs.find(t => t.id === id), work = get('work'), day = get('today'), life = get('life');
+  if (work) {
+    work.blocks = work.blocks.filter(b => b.type !== 'top3' && (b.type !== 'next' || raw.next));
+    for (const [k, v, on] of [['focus', 'Working on'], ['projects', 'Projects', true], ['worklog', 'Work log']]) if (!work.blocks.some(b => b.type === k)) work.blocks.push(block(k, v, { today: !!on }));
+    work.blocks.sort((a, b) => rank(a) - rank(b));
+  }
+  if (day) {
+    const plain = day.blocks.map(b => b.type).join() === DAY_V6.join(); day.blocks = day.blocks.filter(b => b.type !== 'top3');
+    if (plain) day.blocks.sort((a, b) => DAY.indexOf(a.type) - DAY.indexOf(b.type));
+    for (const b of day.blocks) if (b.type === 'didrow' && b.title === 'Daily checklist') b.title = NEW.didrow; else if (b.type === 'cards' && b.title === 'Areas') b.title = 'Work';
+  }
+  if (life) trackerLast(life);
+}
 // The bottom bar, left to right. Tabs someone added come after these.
 const BAR = ['work', 'calendar', 'today', 'money', 'life'], place = t => (BAR.indexOf(t.id) + 1 || 9);
 const inOrder = tabs => tabs.sort((a, b) => place(a) - place(b));
@@ -51,16 +69,16 @@ const inOrder = tabs => tabs.sort((a, b) => place(a) - place(b));
 export function starter() {
   const on = { today: true }, B = block;
   return inOrder([
-    { id: 'today', name: 'Today', icon: 'sun', color: 'coral', builtin: true, blocks: [B('summary', 'Day summary'), B('week', 'Week'), B('didrow', NEW.didrow), B('top3', NEW.top3), B('schedule', 'Schedule'), B('due', 'Due'), B('cards', 'Areas'), B('donelist', NEW.donelist), B('coming', 'Coming up'), B('grid', NEW.grid), B('notes', 'Notes')] },
-    { id: 'work', name: 'Work', icon: 'case', color: 'amber', builtin: true, blocks: [B('next', 'Next step'), B('pomos', 'Pomodoros'), B('top3', 'Top 3', on), B('projects', 'Projects', on), B('timer', 'Focus timer')] },
+    { id: 'today', name: 'Today', icon: 'sun', color: 'coral', builtin: true, blocks: [B('summary', 'Day summary'), B('week', 'Week'), B('didrow', NEW.didrow), B('cards', 'Work'), B('due', 'Due'), B('donelist', NEW.donelist), B('schedule', 'Schedule'), B('coming', 'Coming up'), B('grid', NEW.grid), B('notes', 'Notes')] },
+    { id: 'work', name: 'Work', icon: 'case', color: 'amber', builtin: true, blocks: [B('focus', 'Working on'), B('projects', 'Projects', on), B('pomos', 'Pomodoros'), B('worklog', 'Work log'), B('timer', 'Focus timer')] },
     { id: 'calendar', name: 'Calendar', icon: 'cal', color: 'peach', builtin: true, blocks: [B('calendar', 'Calendar'), B('monthlist', 'This month')] },
-    { id: 'life', name: 'Life', icon: 'heart', color: 'sage', builtin: true, blocks: [B('grid', NEW.grid), B('area', 'Fitness', { ...on, chart: true }), B('area', 'Creativity', on), B('area', 'Chores', on), B('area', 'Admin', on)] },
+    { id: 'life', name: 'Life', icon: 'heart', color: 'sage', builtin: true, blocks: [B('area', 'Fitness', { ...on, chart: true }), B('area', 'Creativity', on), B('area', 'Chores', on), B('area', 'Admin', on), B('grid', NEW.grid)] },
     { id: 'money', name: 'Money', icon: 'coin', color: 'slate', builtin: true, blocks: [B('expenses', 'Expenses'), B('spending', 'By category')] },
   ]);
 }
 export function blank() {
   const now = today();
-  return { v: VERSION, rev: 0, started: now, tabs: starter(), items: [], entries: [], days: {}, template: [], next: null, money: { months: {} },
+  return { v: VERSION, rev: 0, started: now, tabs: starter(), items: [], entries: [], days: {}, template: [], next: null, focus: '', money: { months: {} },
     timer: { st: 'idle', mins: 25, left: 1500, end: 0 }, settings: { currency: 'USD', lastBackup: '', asked: false }, manual: null, undo: null };
 }
 
@@ -82,8 +100,8 @@ const date = v => (isDate(v) ? v : '');
 const int = (v, lo, hi, d) => Math.round(num(v, lo, hi, d));
 
 const ITEM = {
-  todo: x => ({ block: str(x.block), ...(x.project !== undefined ? { project: str(x.project) } : {}), due: date(x.due), pri: int(x.pri, 0, 3, 0), done: date(x.done), note: str(x.note, 2000), top: date(x.top), topAt: num(x.topAt, 0, 1e15, 0) }),
-  rhythm: x => { const per = ['week', 'month', 'days'].includes(x.per) ? x.per : 'week'; return { block: str(x.block), per, n: int(x.n, 1, { week: 7, month: 28, days: 365 }[per], 1), from: date(x.from) }; },
+  todo: x => ({ block: str(x.block), ...(x.project !== undefined ? { project: str(x.project) } : {}), due: date(x.due), pri: int(x.pri, 0, 3, 0), done: date(x.done), note: str(x.note, 2000), top: date(x.top), topAt: num(x.topAt, 0, 1e15, 0), ...(x.was ? { was: str(x.was, 300) } : {}), ...(arr(x.subs).length ? { subs: arr(x.subs).map(s => ({ id: str(s.id, 80) || uid(), title: str(s.title, 300) || 'Untitled', done: date(s.done) })) } : {}) }),
+  rhythm: x => { const per = ['any', 'week', 'month', 'days'].includes(x.per) ? x.per : 'week'; return { block: str(x.block), per, n: int(x.n, 1, { any: 1, week: 7, month: 28, days: 365 }[per], 1), from: date(x.from) }; },
   event: x => (date(x.date) ? { block: str(x.block), date: x.date, time: isTime(x.time) ? x.time : '', cat: x.cat === 'work' ? 'work' : 'personal', done: date(x.done), note: str(x.note, 2000) } : null),
   goal: x => ({ block: str(x.block), date: date(x.date), ms: arr(x.ms).map(m => ({ id: str(m.id) || uid(), title: str(m.title, 300), done: !!m.done })) }),
   note: x => ({ block: str(x.block), text: str(x.text, 50000), date: date(x.date) || today() }),
@@ -118,6 +136,7 @@ export function tidy(raw) {
   if (!(raw.v >= 4)) upgrade4(tabs);
   if (!(raw.v >= 5)) upgrade5(tabs, raw);
   if (!(raw.v >= 6)) inOrder(tabs);
+  if (!(raw.v >= 7)) upgrade7(tabs, raw);
   for (const t of starter()) if (!tabs.some(x => x.id === t.id)) tabs.push(t);
   const clean = (list, kinds, base) => arr(list).flatMap(x => {
     const rest = Object.hasOwn(kinds, x.kind) ? kinds[x.kind](x) : null;
@@ -129,8 +148,17 @@ export function tidy(raw) {
   for (const [k, v] of Object.entries(obj(raw.days))) if (isDate(k) && v && typeof v === 'object') {
     S.days[k] = {};
     if (Array.isArray(v.schedule)) S.days[k].schedule = sched(v.schedule);
-    if (Array.isArray(v.score)) S.days[k].score = arr(v.score).map(g => ({ name: str(g.name, 40), color: Object.hasOwn(COLORS, g.color) ? g.color : 'amber', done: int(g.done, 0, 1e4, 0), all: int(g.all, 0, 1e4, 0) }));
+    if (Array.isArray(v.score)) S.days[k].score = arr(v.score).map(g => ({ name: str(g.name, 40), color: Object.hasOwn(COLORS, g.color) ? g.color : 'amber', done: num(g.done, 0, 1e4, 0), all: int(g.all, 0, 1e4, 0) }));
   }
+  let rescore = false;
+  S.focus = str(raw.focus, 80);
+  if (!(raw.v >= 7)) { // "every day" was the default, not a choice; and finished projects used to stay
+    const free = S.items.filter(x => x.kind === 'rhythm' && x.per === 'days' && x.n === 1); for (const x of free) x.per = 'any';
+    rescore = free.length > 0;
+    for (const p of S.items.filter(x => x.kind === 'project' && S.items.some(t => t.project === x.id))) pruneProject(S, p.id);
+  }
+  // Saved scores marked those activities as missed, so earlier days are scored again without that.
+  if (rescore) for (const [k, v] of Object.entries(S.days)) if (v.score && k < today()) v.score = scoreGroups(S, k, today());
   S.template = sched(raw.template).map(({ id, time, title }) => ({ id, time, title }));
   if (raw.next && isDate(raw.next.date)) S.next = { text: str(raw.next.text, 500), date: raw.next.date };
   for (const [k, v] of Object.entries(obj(obj(raw.money).months))) if (isMonth(k)) S.money.months[k] = { income: cents(num(v?.income, 0, 1e9, 0)), budget: cents(num(v?.budget, 0, 1e9, 0)) };

@@ -1,29 +1,45 @@
 // Draws any tab from its saved list of blocks, and holds the + and Edit tab screens.
 import { S } from './db.js';
-import { html, A, F, BLOCKS, ui, ib, icon, col, show, close, ask, form, fields, commit, undoable, render, fmt, short, plural, values, $ } from './ui.js';
+import { html, A, F, BLOCKS, PAGES, ui, ib, icon, col, show, close, ask, form, fields, commit, undoable, render, fmt, short, plural, values, $ } from './ui.js';
 import { TEMPLATES, ICONS, COLORS, GENERAL, SPECIAL, CAN_TODAY, block } from './state.js';
 import { today, addDays, uid } from './logic.js';
 
 export const current = () => S.tabs.find(t => t.id === ui.tab) || S.tabs.find(t => t.id === 'today');
 export const tabRow = () => html`${S.tabs.map(t => html`<button data-a="tab" data-x="${t.id}" ${t === current() ? html`aria-current="page"` : ''}>${icon(t.icon)}<span>${t.name}</span></button>`)}`;
-A.tab = id => { ui.tab = id; ui.enter = true; render(); scrollTo(0, 0); };
-// Open a tab at one of its blocks.
-A.openAt = x => { const [id, b] = x.split('|'); A.tab(id); const el = b && $(`[data-b="${CSS.escape(b)}"]`); if (el) scrollTo(0, el.getBoundingClientRect().top + scrollY - $('#head').offsetHeight - 8); };
+A.tab = id => { ui.tab = id; ui.pages = []; ui.enter = true; render(); scrollTo(0, 0); };
+// Pages open on top of a tab, remember where you were, and go back one step at a time.
+A.page = x => { const [k, id] = x.split('|'); close(); ui.pages.push({ k, id, y: scrollY }); ui.grid = ''; ui.enter = true; render(); scrollTo(0, 0); };
+A.back = () => { const p = ui.pages.pop(); ui.enter = true; render(); scrollTo(0, p?.y || 0); };
+function pageView() {
+  for (;;) {
+    const p = ui.pages.at(-1); if (!p) return '';
+    const v = PAGES[p.k](p.id); if (!v) { ui.pages.pop(); continue; } // deleted or finished: fall back to the page before
+    const under = ui.pages.at(-2), name = (under && PAGES[under.k](under.id)?.title) || current().name;
+    return html`<div class="th"><button class="back" data-a="back">${icon('l')}<span>${name}</span></button><div class="r"><h1>${v.title}</h1>${v.edit || ''}</div>${v.nav ? dayNav() : ''}</div><div style="display:contents;${col(v.color)}">${v.body}</div>`;
+  }
+}
+const dayNav = () => html`<div class="nav">${ib('l', 'Previous day', 'day', addDays(ui.sel, -1))}<b>${ui.sel === today() ? 'Today' : short(ui.sel)}</b>${ib('r', 'Next day', 'day', addDays(ui.sel, 1))}${ui.sel !== today() ? html`<button class="btn" data-a="day" data-x="${today()}">Today</button>` : ''}</div>`;
 
 function heading(t) {
   const edit = ib('edit', `Edit ${t.name} tab`, 'editTab', t.id);
   if (t.id === 'today') return '';
   const nav = t.id === 'calendar' ? '' : t.id === 'money'
     ? html`<div class="nav">${ib('l', 'Previous month', 'month', -1)}<b>${fmt(ui.month + '-01', { month: 'long', year: 'numeric' })}</b>${ib('r', 'Next month', 'month', 1)}</div>`
-    : html`<div class="nav">${ib('l', 'Previous day', 'day', addDays(ui.sel, -1))}<b>${ui.sel === today() ? 'Today' : short(ui.sel)}</b>${ib('r', 'Next day', 'day', addDays(ui.sel, 1))}${ui.sel !== today() ? html`<button class="btn" data-a="day" data-x="${today()}">Today</button>` : ''}</div>`;
+    : dayNav();
   return html`<div class="th"><div class="r"><h1>${t.name}</h1>${edit}</div>${nav}</div>`;
 }
 const tint = id => S.tabs.find(t => t.id === id).color; // a block keeps its home tab's colour on Today
+const TILES = ['area', 'grid'];
 export function tabView() {
+  const page = pageView(); if (page) return page;
   const t = current(), list = [...t.blocks];
-  // Looking back at a past day, what was done comes first, after the checklist.
-  if (t.id === 'today' && ui.sel < today()) { const i = list.findIndex(b => b.type === 'donelist'), k = list.findIndex(b => b.type === 'week'), w = k >= 0 && list[k + 1]?.type === 'didrow' ? k + 1 : k; if (i > w + 1) list.splice(w + 1, 0, ...list.splice(i, 1)); }
-  return html`${heading(t)}${list.map(b => html`<div style="display:contents;${col({ top3: tint('work'), pomos: tint('work'), grid: tint('life') }[b.type] || t.color)}">${BLOCKS[b.type].render(b, t)}</div>`)}
+  // Looking back at a past day, what was done comes first.
+  if (t.id === 'today' && ui.sel < today()) { const i = list.findIndex(b => b.type === 'donelist'), w = list.findIndex(b => b.type === 'week'); if (i > w + 1) list.splice(w + 1, 0, ...list.splice(i, 1)); }
+  const draw = b => html`<div style="display:contents;${col({ top3: tint('work'), pomos: tint('work'), cards: tint('work'), grid: tint('life') }[b.type] || t.color)}">${BLOCKS[b.type].render(b, t)}</div>`;
+  // Neighbouring tiles share rows.
+  const out = []; let run = null;
+  for (const b of list) { if (TILES.includes(b.type)) { if (!run) out.push(run = []); run.push(draw(b)); } else { run = null; out.push(draw(b)); } }
+  return html`${heading(t)}${out.map(x => (Array.isArray(x) ? html`<div class="tiles">${x}</div>` : x))}
     ${t.blocks.length ? '' : html`<section class="card"><p class="mut">Nothing here yet. Tap + Add a block to start.</p></section>`}
     <button class="btn" style="justify-self:center" data-a="${t.id === 'today' ? 'editTab' : 'addBlock'}" data-x="${t.id}">${icon(t.id === 'today' ? 'edit' : 'plus')}${t.id === 'today' ? 'Edit this tab' : 'Add a block'}</button>`;
 }
