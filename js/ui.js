@@ -1,0 +1,87 @@
+// Shared page helpers: safe HTML, icons, dialogs, messages, and the action tables blocks add to.
+import { S, save, replace } from './db.js';
+import { COLORS } from './state.js';
+import { toDate, today, uid } from './logic.js';
+
+/* html`...` escapes every value unless it is itself html`...`, so typed or imported text can never become markup. */
+class Safe { constructor(s) { this.s = s; } toString() { return this.s; } }
+const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const put = v => (v instanceof Safe ? v.s : Array.isArray(v) ? v.map(put).join('') : v === null || v === undefined || v === false ? '' : esc(v));
+export const html = (p, ...v) => new Safe(p.reduce((a, s, i) => a + s + (i < v.length ? put(v[i]) : ''), ''));
+export const $ = s => document.querySelector(s);
+
+const PATHS = {
+  sun: 'M12 8a4 4 0 100 8 4 4 0 000-8zM12 3v1.500M12 19.500V21M3 12h1.500M19.500 12H21M5.600 5.600l1 1M17.400 17.400l1 1M18.400 5.600l-1 1M6.600 17.400l-1 1',
+  case: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16', cal: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', heart: 'M12 20C6 16 4 13 4 9.500A4 4 0 0112 8a4 4 0 018 1.500c0 3.500-2 6.500-8 10.500z',
+  coin: 'M12 4a8 8 0 100 16 8 8 0 000-16zM14.500 9.500c-1-1.300-5-1.300-5 .6s5 1.700 5 3.700-4 2-5 .6M12 7v10', list: 'M9 7h11M9 12h11M9 17h11M4.500 7h.01M4.500 12h.01M4.500 17h.01',
+  star: 'M12 4l2.500 5.200 5.500.7-4 3.900 1 5.600-5-2.800-5 2.800 1-5.600-4-3.900 5.500-.7z', drop: 'M12 4c4 5 6 7.500 6 10.500a6 6 0 01-12 0C6 11.500 8 9 12 4z', book: 'M5 5h6a1 1 0 011 1v14a1 1 0 00-1-1H5zM19 5h-6a1 1 0 00-1 1v14a1 1 0 011-1h6z',
+  leaf: 'M5 19C5 10 10 5 19 5c0 9-5 14-14 14zM5 19l7-7', target: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 9a3 3 0 100 6 3 3 0 000-6z', music: 'M9 18V6l10-2v12M9 18a2.500 2.500 0 11-5 0 2.500 2.500 0 015 0zM19 16a2.500 2.500 0 11-5 0 2.500 2.500 0 015 0z',
+  plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', l: 'M15 6l-6 6 6 6', r: 'M9 6l6 6-6 6', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', x: 'M6 6l12 12M18 6L6 18', edit: 'M5 19l1-4L16 5l3 3L9 18z', check: 'M5 12.500l4.500 4.500L19 7.500', menu: 'M4 7h16M4 12h16M4 17h16', pen: 'M4 20h16M6 15l9-9 3 3-9 9H6z',
+};
+export const icon = n => html`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[n] || PATHS.list}"/></svg>`;
+export const col = c => `--c:${COLORS[c] || COLORS.amber}`;
+export const ib = (n, label, a, x = '', off = false) => html`<button class="ib" type="button" data-a="${a}" data-x="${x}" aria-label="${label}" ${off ? html`disabled` : ''}>${icon(n)}</button>`;
+export const check = (on, a, x, label) => html`<button class="ck" type="button" role="checkbox" aria-checked="${!!on}" data-a="${a}" data-x="${x}" aria-label="${label}">${icon('check')}</button>`;
+export const empty = t => html`<p class="emp">${t}</p>`;
+export const card = (b, body, right = '') => html`<section class="card" data-b="${b.id}"><div class="ch"><h2>${b.title}</h2>${right}</div>${body}</section>`;
+export const addForm = (f, x, placeholder) => html`<form class="add" data-f="${f}" data-x="${x}"><input class="fi" name="title" maxlength="300" placeholder="${placeholder}" aria-label="${placeholder}" autocomplete="off" enterkeyhint="done"><button class="btn" aria-label="Add">${icon('plus')}</button></form>`;
+
+export const fmt = (d, o) => toDate(d).toLocaleDateString('en-US', o);
+export const short = d => fmt(d, { weekday: 'short', month: 'short', day: 'numeric' });
+export const md = d => fmt(d, { month: 'short', day: 'numeric' });
+export const time = t => { if (!t) return ''; const [h, m] = t.split(':'); return `${+h % 12 || 12}:${m} ${+h < 12 ? 'AM' : 'PM'}`; };
+export const cash = n => { try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: S.settings.currency }).format(n); } catch { return n.toFixed(2); } };
+export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+export const ui = { tab: 'today', sel: today(), month: today().slice(0, 7), calMonth: today().slice(0, 7), calView: 'month', enter: true };
+export const A = {}, F = {};          // actions for taps, and for submitted forms
+export const BLOCKS = {};             // block type -> { name, desc, render, stat }
+let draw = () => {};
+export const onRender = f => { draw = f; };
+export const render = () => draw();
+export function commit(...dates) { save(...dates); hush(); draw(); }
+
+let timer;
+export const hush = () => { clearTimeout(timer); $('#toast').className = ''; };
+export function toast(msg, label, fn, ms = 6000) {
+  const t = $('#toast'); t.innerHTML = html`<span>${msg}</span>${label ? html`<button type="button">${label}</button>` : ''}`;
+  if (label) t.querySelector('button').onclick = () => { hush(); fn(); };
+  t.className = 'on'; clearTimeout(timer); if (ms) timer = setTimeout(hush, ms);
+}
+// Make a change that can be taken back until the next change.
+export function undoable(msg, fn, ...dates) {
+  const before = structuredClone(S); fn(); commit(...dates);
+  toast(msg, 'Undo', () => { before.rev = S.rev; replace(before); commit(...dates); });
+}
+
+/* ---------- dialogs ---------- */
+let onSubmit = null;
+const dlg = () => $('#dlg');
+export function show(title, body) {
+  const d = dlg(); onSubmit = null;
+  d.innerHTML = html`<div class="ch"><h2 id="dlg-title">${title}</h2>${ib('x', 'Close', 'close')}</div>${body}`;
+  if (!d.open) d.showModal(); d.scrollTop = 0;
+}
+export const close = () => { onSubmit = null; if (dlg().open) dlg().close(); };
+A.close = close;
+const field = f => {
+  if (f.type === 'check') return html`<label class="chk"><input type="checkbox" name="${f.name}" ${f.value ? html`checked` : ''}>${f.label}</label>`;
+  if (f.type === 'icons' || f.type === 'colors') return html`<fieldset class="pick"><legend>${f.label}</legend>${f.options.map(o => html`<label><input type="radio" name="${f.name}" value="${o}" aria-label="${o}" ${o === f.value ? html`checked` : ''}>${f.type === 'icons' ? html`<span>${icon(o)}</span>` : html`<span class="sw" style="${col(o)}"></span>`}</label>`)}</fieldset>`;
+  if (f.type === 'select') return html`<label>${f.label}<select class="fi" name="${f.name}">${f.options.map(([v, l]) => html`<option value="${v}" ${String(v) === String(f.value) ? html`selected` : ''}>${l}</option>`)}</select></label>`;
+  if (f.type === 'area') return html`<label>${f.label}<textarea class="fi" name="${f.name}" ${f.required ? html`required` : ''}>${'\n' + (f.value ?? '')}</textarea></label>`;
+  return html`<label>${f.label}<input class="fi" name="${f.name}" type="${f.type || 'text'}" value="${f.value ?? ''}" ${f.required ? html`required` : ''} ${f.min !== undefined ? html`min="${f.min}"` : ''} ${f.max !== undefined ? html`max="${f.max}"` : ''} ${f.step ? html`step="${f.step}" inputmode="decimal"` : f.type === 'number' ? html`inputmode="numeric"` : ''} maxlength="300" autocomplete="off"></label>`;
+};
+export const fields = list => html`<div class="ff">${list.map(field)}</div>`;
+export function form(title, list, save, { del, extra = '', ok = 'Save' } = {}) {
+  show(title, html`<form data-f="dialog">${fields(list)}${extra}<div class="fa">${del ? html`<button type="button" class="btn d" data-a="dlgDelete">Delete</button>` : ''}<button class="btn p">${ok}</button></div></form>`);
+  onSubmit = save; A.dlgDelete = () => { close(); del(); };
+}
+F.dialog = v => { const f = onSubmit; if (f && f(v) !== false) close(); };
+export function ask(title, text, yes, fn) {
+  show(title, html`<p class="mut">${text}</p><div class="fa"><button class="btn" data-a="close">Cancel</button><button class="btn p" data-a="askYes">${yes}</button></div>`);
+  A.askYes = () => { close(); fn(); };
+}
+export const values = f => Object.fromEntries([...new FormData(f)].map(([k, v]) => [k, String(v).trim()]));
+export const add = o => { const x = { id: uid(), ...o }; S.items.push(x); return x; };
+export const item = id => S.items.find(x => x.id === id);
+export const findBlock = id => { for (const t of S.tabs) { const b = t.blocks.find(x => x.id === id); if (b) return b; } };

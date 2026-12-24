@@ -1,0 +1,183 @@
+// Pure rules. Nothing here touches the page or storage, so all of it can be tested in Node.
+
+/* ---------- dates: always local 'YYYY-MM-DD' strings ---------- */
+const p2 = n => String(n).padStart(2, '0');
+export const iso = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+export const today = () => iso(new Date());
+// Noon keeps date arithmetic clear of daylight-saving changes.
+export const toDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+export const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && iso(toDate(s)) === s;
+export const isMonth = s => typeof s === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
+export const isTime = s => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+export const addDays = (s, n) => { const d = toDate(s); d.setDate(d.getDate() + n); return iso(d); };
+export const daysBetween = (a, b) => Math.round((toDate(b) - toDate(a)) / 864e5);
+export const monday = s => addDays(s, -((toDate(s).getDay() + 6) % 7));
+export const weekOf = s => { const m = monday(s); return Array.from({ length: 7 }, (_, i) => addDays(m, i)); };
+export const monthOf = s => s.slice(0, 7);
+export const addMonths = (m, n) => { const [y, mo] = m.split('-').map(Number); return iso(new Date(y, mo - 1 + n, 1, 12)).slice(0, 7); };
+export const daysInMonth = m => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo, 0, 12).getDate(); };
+export const monthDays = m => Array.from({ length: daysInMonth(m) }, (_, i) => `${m}-${p2(i + 1)}`);
+export const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+/* ---------- rhythms ---------- */
+export const periodStart = (per, date) => (per === 'week' ? monday(date) : monthOf(date) + '-01');
+export const nextPeriod = (per, date) => (per === 'week' ? addDays(monday(date), 7) : addMonths(monthOf(date), 1) + '-01');
+export const didDates = (S, id) => [...new Set(S.entries.filter(e => e.kind === 'did' && e.ref === id).map(e => e.date))].sort();
+
+// The day a rhythm is next due, given the dates it was done. null means never done: due now.
+export function nextDue(r, dates) {
+  if (!dates.length) return null;
+  const last = dates[dates.length - 1];
+  if (r.per === 'days') return addDays(last, r.n);
+  const len = r.per === 'week' ? 7 : daysInMonth(monthOf(last));
+  const step = addDays(last, Math.max(1, Math.floor(len / r.n)));
+  const start = periodStart(r.per, last);
+  if (dates.filter(d => d >= start).length < r.n) return step;
+  const next = nextPeriod(r.per, last);
+  return next > step ? next : step;
+}
+// Was it due on this date, judging only by what had been done before it?
+export function dueOn(r, dates, date, now) {
+  if (date < (r.from || '')) return false;
+  const due = nextDue(r, dates.filter(d => d < date));
+  if (date > now) return due === date;
+  return due === null || due <= date;
+}
+export const rhythmText = r => r.per === 'days' ? (r.n === 1 ? 'every day' : `every ${r.n} days`)
+  : `${r.n === 1 ? 'once' : r.n === 2 ? 'twice' : r.n + ' times'} a ${r.per}`;
+
+/* ---------- to-dos ---------- */
+export const PRI = ['', 'low', 'medium', 'high'];
+export const byTodo = (a, b) => (!!a.done - !!b.done) || (a.due || '9').localeCompare(b.due || '9') || (b.pri || 0) - (a.pri || 0);
+export function todoOn(x, date, now) {
+  if (x.done) return x.done === date && !!x.due && x.due <= date || x.due === date && x.done <= date;
+  return !!x.due && (x.due === date || (date === now && x.due < date));
+}
+
+/* ---------- day score ---------- */
+const itemOf = (S, x) => ({ key: x.id, kind: 'todo', title: x.title, on: !!x.done, a: 'todo', x: x.id, due: x.due });
+export const countFor = (S, ref, date) => S.entries.find(e => e.kind === 'count' && e.ref === ref && e.date === date)?.n || 0;
+export const rateFor = (S, ref, date) => S.entries.find(e => e.kind === 'rate' && e.ref === ref && e.date === date)?.n || 0;
+export const trackOn = (S, ref, date) => S.entries.some(e => e.kind === 'track' && e.ref === ref && e.date === date);
+export const topFor = (S, date) => S.items.filter(x => x.kind === 'todo' && x.top === date).sort((a, b) => (a.topAt || 0) - (b.topAt || 0)).slice(0, 3);
+
+export function blockItems(S, b, date, now) {
+  const todos = f => S.items.filter(x => x.kind === 'todo' && f(x)).sort(byTodo).map(x => itemOf(S, x));
+  const rhythms = () => S.items.filter(x => x.kind === 'rhythm' && x.block === b.id).flatMap(r => {
+    const dates = didDates(S, r.id), on = dates.includes(date);
+    return on || dueOn(r, dates, date, now) ? [{ key: r.id, kind: 'rhythm', title: r.title, on, a: 'did', x: r.id, sub: rhythmText(r) }] : [];
+  });
+  switch (b.type) {
+    case 'top3': return topFor(S, date).map(x => itemOf(S, x));
+    case 'projects': return todos(x => x.project !== undefined && todoOn(x, date, now));
+    case 'rhythm': return rhythms();
+    case 'area': return [...rhythms(), ...todos(x => x.block === b.id && todoOn(x, date, now))];
+    case 'todo': return todos(x => x.block === b.id && (todoOn(x, date, now) || (!x.due && (x.done ? x.done === date : date === now))));
+    case 'counter': { const n = countFor(S, b.id, date); return [{ key: b.id, kind: 'counter', title: b.title, on: n >= b.goal, a: 'count1', x: b.id, sub: `${n} of ${b.goal}` }]; }
+    case 'rating': { const n = rateFor(S, b.id, date); return [{ key: b.id, kind: 'rating', title: b.title, on: n > 0, a: 'rateAsk', x: b.id, sub: n ? `${n} of 5` : 'Not rated' }]; }
+    case 'tracker': return [{ key: b.id, kind: 'tracker', title: b.title, on: trackOn(S, b.id, date), a: 'track', x: b.id }];
+    default: return [];
+  }
+}
+export function tabItems(S, tab, date, now) {
+  const seen = new Set();
+  return tab.blocks.filter(b => b.today).flatMap(b => blockItems(S, b, date, now)).filter(i => !seen.has(i.key) && seen.add(i.key));
+}
+// New days start from the template; past days show only what was saved.
+export const scheduleFor = (S, date, now) => S.days[date]?.schedule || (date < now ? [] : S.template.map(t => ({ ...t, done: false })));
+export function scoreGroups(S, date, now) {
+  const seen = new Set();
+  const out = S.tabs.map(t => {
+    const items = tabItems(S, t, date, now).filter(i => !seen.has(i.key) && seen.add(i.key));
+    return { name: t.name, color: t.color, done: items.filter(i => i.on).length, all: items.length };
+  }).filter(g => g.all);
+  const sched = scheduleFor(S, date, now);
+  if (sched.length) out.push({ name: 'Schedule', color: 'sage', done: sched.filter(s => s.done).length, all: sched.length });
+  return out;
+}
+export const scoreOf = groups => { const all = groups.reduce((a, g) => a + g.all, 0); return all ? pct(groups.reduce((a, g) => a + g.done, 0), all) : null; };
+// Past days keep the score that was saved on the day.
+export const dayGroups = (S, date, now) => (date < now && S.days[date]?.score) || (date < now && date < S.started ? [] : scoreGroups(S, date, now));
+export function saveScore(S, date, now) {
+  if (date > now) return;
+  if (date === now && S.template.length && !S.days[now]?.schedule) (S.days[now] ??= {}).schedule = scheduleFor(S, now, now);
+  const g = scoreGroups(S, date, now);
+  if (g.length || S.days[date]) (S.days[date] ??= {}).score = g;
+}
+
+/* ---------- chart data ---------- */
+export const lastDays = (date, n) => Array.from({ length: n }, (_, i) => addDays(date, i - n + 1));
+export const lastWeeks = (date, n) => Array.from({ length: n }, (_, i) => addDays(monday(date), 7 * (i - n + 1)));
+export const perWeek = (entries, date, n) => lastWeeks(date, n).map(m => ({ from: m, n: entries.filter(e => e.date >= m && e.date <= addDays(m, 6)).length }));
+export function streak(dates, now) {
+  const set = new Set(dates); let d = set.has(now) ? now : addDays(now, -1), n = 0;
+  while (set.has(d)) { n++; d = addDays(d, -1); }
+  return n;
+}
+
+/* ---------- money ---------- */
+export const CATS = { Food: 'coral', Transport: 'amber', Home: 'peach', Health: 'sage', Shopping: 'rose', Fun: 'plum', Bills: 'slate', Other: 'sand' };
+export const cents = n => Math.round((Number(n) || 0) * 100) / 100;
+// A month uses its own income and budget, or the latest earlier month's.
+export function budgetFor(S, m) {
+  const k = Object.keys(S.money.months).filter(x => x <= m).sort().pop();
+  return k ? S.money.months[k] : { income: 0, budget: 0 };
+}
+export const billPaid = (S, id, m) => S.entries.find(e => e.kind === 'paid' && e.ref === id && e.month === m);
+export const billDue = (b, m) => `${m}-${p2(Math.min(b.day, daysInMonth(m)))}`;
+export function moneyFor(S, m) {
+  const expenses = S.entries.filter(e => e.kind === 'expense' && monthOf(e.date) === m).sort((a, b) => b.date.localeCompare(a.date));
+  const by = {};
+  for (const e of expenses) by[e.cat] = cents((by[e.cat] || 0) + e.amount);
+  for (const e of S.entries) if (e.kind === 'paid' && e.month === m) by.Bills = cents((by.Bills || 0) + e.amount);
+  const spent = cents(Object.values(by).reduce((a, b) => a + b, 0)), { income, budget } = budgetFor(S, m);
+  return { expenses, by: Object.entries(by).sort((a, b) => b[1] - a[1]), spent, income, budget, left: cents(income - spent) };
+}
+
+/* ---------- calendar ---------- */
+export function onDay(S, date) {
+  const colorOf = id => S.tabs.find(t => t.blocks.some(b => b.id === id))?.color;
+  const m = monthOf(date);
+  const out = [];
+  for (const x of S.items) {
+    if (x.kind === 'event' && x.date === date) out.push({ ...x, a: 'editEvent', color: x.block ? colorOf(x.block) || 'peach' : x.cat === 'work' ? 'amber' : 'rose' });
+    else if (x.kind === 'todo' && x.due === date) out.push({ ...x, a: 'editTodo', color: x.block ? colorOf(x.block) || 'sage' : 'amber' });
+    else if (x.kind === 'goal' && x.date === date) out.push({ ...x, a: 'editGoal', color: colorOf(x.block) || 'plum' });
+    else if (x.kind === 'bill' && m >= x.from && billDue(x, m) === date) out.push({ ...x, a: 'editBill', done: !!billPaid(S, x.id, m), color: 'slate' });
+  }
+  return out.sort((a, b) => (a.time || '').localeCompare(b.time || '') || a.title.localeCompare(b.title));
+}
+
+/* ---------- focus timer ---------- */
+// The timer stores when it ends, so it stays right while the phone is locked.
+export function timerLeft(t, nowMs) { return t.st === 'run' ? Math.max(0, (t.end - nowMs) / 1000) : t.st === 'done' ? 0 : t.left; }
+export function settleTimer(S, nowMs) {
+  const t = S.timer;
+  if (t.st !== 'run' || nowMs < t.end) return false;
+  S.entries.push({ id: uid(), kind: 'session', date: iso(new Date(t.end)), mins: t.mins, label: '' });
+  t.st = 'done';
+  return true;
+}
+
+/* ---------- undo: the difference between two states ---------- */
+const PARTS = ['items', 'entries'];
+export function diff(before, after) {
+  const out = { parts: {}, next: JSON.stringify(before.next) === JSON.stringify(after.next) ? undefined : before.next };
+  for (const k of PARTS) {
+    const old = new Map(before[k].map(x => [x.id, x])), now = new Map(after[k].map(x => [x.id, x]));
+    out.parts[k] = {
+      added: after[k].filter(x => !old.has(x.id)).map(x => x.id),
+      restore: before[k].filter(x => JSON.stringify(now.get(x.id)) !== JSON.stringify(x)),
+    };
+  }
+  return out;
+}
+export function revert(S, d) {
+  for (const k of PARTS) {
+    const { added, restore } = d.parts[k], gone = new Set(added);
+    S[k] = S[k].filter(x => !gone.has(x.id));
+    for (const x of restore) { const i = S[k].findIndex(y => y.id === x.id); if (i < 0) S[k].push(x); else S[k][i] = x; }
+  }
+  if (d.next !== undefined) S.next = d.next;
+}

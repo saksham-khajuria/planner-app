@@ -1,0 +1,74 @@
+// Logger, Manual, Backup and Settings.
+import { S, replace, keepCopy, exportText } from './db.js';
+import { html, A, F, $, show, close, ask, commit, toast, render, ui, ib, fields, md, plural } from './ui.js';
+import { runLog, instructions } from './logger.js';
+import { today, diff, revert, daysBetween } from './logic.js';
+import { tidy } from './state.js';
+
+/* logger */
+const results = r => html`<ul class="res">${r.map(x => html`<li><span class="${x.ok ? '' : 'bad'}" aria-label="${x.ok ? 'OK' : 'Problem'}">${x.ok ? '✓' : '!'}</span><span class="${x.ok ? '' : 'bad'}">${x.msg}${x.ok ? '' : html`<small>${x.line}</small>`}</span></li>`)}</ul>`;
+let draft = '';
+A.logger = () => {
+  show('Logger', html`<p class="mut sm">Paste the commands from Claude, one per line.</p><textarea class="fi" id="logbox" style="margin-top:10px;font-family:ui-monospace,Menlo,monospace;font-size:16px" aria-label="Commands" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="did | gym | legs">${'\n' + draft}</textarea><div id="logout"></div>
+    <div class="fa stick">${S.undo ? html`<button class="btn d" data-a="logUndo">Undo last run</button>` : ''}<button class="btn" data-a="logCopy">Copy instructions for Claude</button><button class="btn p" data-a="logRun" id="logrun" disabled>Run</button></div>`);
+  $('#logbox').oninput = preview; preview();
+};
+function preview() {
+  draft = $('#logbox').value; const r = runLog(draft, S).results, n = r.filter(x => x.ok).length;
+  $('#logout').innerHTML = r.length ? html`<p class="lab" style="margin-top:12px">Preview</p>${results(r)}` : '';
+  $('#logrun').disabled = !n; $('#logrun').textContent = n ? `Run ${plural(n, 'line')}` : 'Run';
+}
+A.logRun = () => {
+  const r = runLog($('#logbox').value, S), bad = r.results.filter(x => !x.ok); if (bad.length === r.results.length) return;
+  r.state.undo = { ...diff(S, r.state), dates: r.dates }; replace(r.state); commit(...r.dates);
+  draft = bad.map(x => x.line).join('\n');
+  show('Logged', html`${results(r.results)}${bad.length ? html`<p class="mut sm" style="margin-top:10px">${plural(bad.length, 'line')} not logged. Kept in the box so you can fix ${bad.length === 1 ? 'it' : 'them'}.</p>` : ''}<div class="fa"><button class="btn" data-a="logUndo">Undo</button>${bad.length ? html`<button class="btn" data-a="logger">Fix</button>` : ''}<button class="btn p" data-a="close">Done</button></div>`);
+};
+A.logUndo = () => { const u = S.undo; if (!u) return; revert(S, u); S.undo = null; close(); commit(...(u.dates || [])); toast('Last run undone'); };
+A.logCopy = async () => { const t = instructions(S); try { await navigator.clipboard.writeText(t); toast('Copied. Paste it at the start of a Claude chat.'); } catch { show('Instructions for Claude', html`<p class="mut sm">Select all and copy.</p><textarea class="fi" style="height:50dvh" readonly>${'\n' + t}</textarea>`); } };
+
+/* menu */
+A.menu = () => show('Menu', html`${[['manual', 'Manual', S.manual ? 'Your work manual' : 'Not imported yet'], ['backup', 'Backup', S.settings.lastBackup ? `Last export ${md(S.settings.lastBackup)}` : 'Never exported'], ['settings', 'Settings', `Currency: ${S.settings.currency}`]].map(([a, t, d]) => html`<button class="opt" data-a="${a}">${t}<small>${d}</small></button>`)}`);
+A.settings = () => { show('Settings', html`<form data-f="settings">${fields([{ name: 'currency', label: 'Currency', type: 'select', value: S.settings.currency, options: [['USD', 'US dollar ($)'], ['INR', 'Indian rupee (₹)'], ['EUR', 'Euro (€)'], ['GBP', 'British pound (£)'], ['CAD', 'Canadian dollar (CA$)']] }])}<p class="mut sm" style="margin-top:10px">This changes the symbol only. Amounts are not converted.</p><div class="fa"><button class="btn p">Save</button></div></form>`); };
+F.settings = v => { S.settings.currency = v.currency; close(); commit(); };
+
+/* backup */
+export const backupDue = () => { const last = S.settings.lastBackup || S.started; return S.items.length + S.entries.length > 0 && daysBetween(last, today()) >= 7 && ui.snooze !== today(); };
+A.snooze = () => { ui.snooze = today(); render(); };
+A.backup = () => show('Backup', html`<p>Your planner exists only on this phone. Export it weekly and save the file somewhere private: it is not encrypted, and it includes your money entries and manual.</p><p class="mut sm" style="margin-top:8px">${S.settings.lastBackup ? `Last export: ${md(S.settings.lastBackup)}` : 'Never exported'} · ${plural(S.items.length + S.entries.length, 'saved item')}</p><div class="fa"><button class="btn" data-a="pickFile" data-x="backup">Import</button><button class="btn p" data-a="export">Export</button></div>`);
+A.export = async () => {
+  const name = `planner-backup-${today()}.json`, file = new File([exportText()], name, { type: 'application/json' });
+  try {
+    if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); }
+  } catch (e) { return toast(e.name === 'AbortError' ? 'Export cancelled' : 'Export failed. Please try again.'); }
+  S.settings.lastBackup = today(); close(); commit(); toast('Backup exported');
+};
+A.pickFile = kind => {
+  const i = document.createElement('input'); i.type = 'file'; i.accept = kind === 'backup' ? '.json,application/json' : '.md,.txt,text/plain,text/markdown'; i.id = 'filepick'; i.hidden = true; $('#filepick')?.remove(); document.body.append(i);
+  i.onchange = async () => { const f = i.files[0]; i.remove(); if (!f) return; if (f.size > 5e7) return toast('That file is too large.'); (kind === 'backup' ? importBackup : importManual)(await f.text()); };
+  i.click();
+};
+function importBackup(text) {
+  let n; try { n = tidy(JSON.parse(text)); } catch (e) { return toast(e instanceof SyntaxError ? 'That file is not a Planner backup.' : e.message); }
+  ask('Import this backup?', `It has ${plural(n.tabs.length, 'tab')}, ${plural(n.items.length, 'item')} and ${plural(n.entries.length, 'log entry').replace('entrys', 'entries')}${n.manual ? ', plus your manual' : ''}. It replaces everything in the app now.`, 'Replace', async () => {
+    try { await keepCopy(); } catch { return toast('Import stopped: the phone could not save a safety copy.'); }
+    n.rev = S.rev; replace(n); ui.tab = 'today'; ui.sel = today(); commit(); toast('Backup imported');
+  });
+}
+
+/* manual: a small reader for headings, lists, tables and bold. Tables become cards. */
+const bold = s => s.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').split(/\*\*(.+?)\*\*/g).map((t, i) => (i % 2 ? html`<b style="font-weight:600;display:inline">${t}</b>` : t));
+export function markdown(text) {
+  const out = [], L = text.split(/\r?\n/), cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+  for (let i = 0; i < L.length; i++) {
+    const l = L[i].trim(); let m; if (!l) continue;
+    if ((m = /^(#{1,3})\s+(.*)/.exec(l))) out.push([html`<h1>${bold(m[2])}</h1>`, html`<h2>${bold(m[2])}</h2>`, html`<h3>${bold(m[2])}</h3>`][m[1].length - 1]);
+    else if (l[0] === '|' && /^\|[\s:|-]+\|?$/.test(L[i + 1]?.trim() || '')) { const h = cells(l); i += 2; for (; L[i]?.trim()[0] === '|'; i++) { const c = cells(L[i]); out.push(html`<div class="mc"><b>${bold(c[0])}</b>${c.slice(1).map((x, k) => html`<p><small>${h[k + 1]}</small>${bold(x)}</p>`)}</div>`); } i--; }
+    else if (/^([-*]|\d+\.)\s+/.test(l)) { const num = /^\d/.test(l), it = []; for (; /^([-*]|\d+\.)\s+/.test(L[i]?.trim() || ''); i++) it.push(html`<li>${bold(L[i].trim().replace(/^([-*]|\d+\.)\s+/, ''))}</li>`); i--; out.push(num ? html`<ol>${it}</ol>` : html`<ul>${it}</ul>`); }
+    else out.push(html`<p>${bold(l)}</p>`);
+  }
+  return html`<div class="md">${out}</div>`;
+}
+A.manual = () => show('Manual', S.manual ? html`${markdown(S.manual.text)}<div class="fa"><button class="btn" data-a="pickFile" data-x="manual">Replace file</button></div>` : html`<p>Import your manual as a text or Markdown file. It stays on this phone and in your backups.</p><div class="fa"><button class="btn p" data-a="pickFile" data-x="manual">Choose file</button></div>`);
+function importManual(text) { if (!text.trim() || text.includes('\u0000')) return toast('Choose a text or Markdown file, not a PDF.'); S.manual = { text: text.slice(0, 200000), date: today() }; commit(); A.manual(); }

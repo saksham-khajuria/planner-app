@@ -1,0 +1,45 @@
+import { S } from '../db.js';
+import { html, A, BLOCKS, card, check, ib, icon, empty, addForm, commit, undoable, toast, form, item, add, ui, md, short } from '../ui.js';
+import { bars, weekGrid } from '../charts.js';
+import { today, didDates, nextDue, rhythmText, weekOf, perWeek, daysBetween, pct, uid } from '../logic.js';
+import { todoList, actDay } from './todo.js';
+
+const did = id => S.entries.filter(e => e.kind === 'did' && e.ref === id);
+const latest = id => did(id).sort((a, b) => a.date.localeCompare(b.date)).pop();
+function rhythmRow(r) {
+  const dates = didDates(S, r.id), last = latest(r.id), due = nextDue(r, dates), now = today();
+  const next = due === null || due <= now ? 'due now' : `next ${md(due)}`;
+  return html`<li><div class="row" style="border:0">${check(dates.includes(ui.sel), 'did', r.id, r.title)}<button class="t" data-a="editRhythm" data-x="${r.id}">${r.title}<small>${rhythmText(r)} · ${next}</small>${last ? html`<small>Last ${md(last.date)}${last.note ? `: ${last.note}` : ''}${last.mins ? ` (${last.mins} min)` : ''}</small>` : ''}</button>${last ? ib('pen', `Note for ${r.title}`, 'didNote', last.id) : ''}</div>${weekGrid(ui.sel, new Set(dates), 'didDay', r.id, r.title)}</li>`;
+}
+function toggle(id, d) {
+  const old = did(id).filter(e => e.date === d);
+  if (old.length) return undoable('Entry removed', () => { S.entries = S.entries.filter(e => !old.includes(e)); }, d);
+  const e = { id: uid(), kind: 'did', ref: id, date: d, note: '', mins: 0 };
+  S.entries.push(e); commit(d); toast(`${item(id).title} logged`, 'Add note', () => A.didNote(e.id));
+}
+A.did = id => toggle(id, actDay());
+A.didDay = x => toggle(...x.split('|'));
+A.didNote = id => { const e = S.entries.find(x => x.id === id); if (!e) return; form(`${item(e.ref).title}, ${short(e.date)}`, [{ name: 'note', label: 'What did you do?', value: e.note }, { name: 'mins', label: 'Minutes (optional)', type: 'number', min: 0, max: 1440, value: e.mins || '' }], v => { e.note = v.note; e.mins = Math.min(1440, Math.max(0, Math.round(+v.mins || 0))); commit(e.date); }); };
+const per = [['week', 'times a week'], ['month', 'times a month'], ['days', 'days apart']];
+const rhythmFields = r => [{ name: 'title', label: 'Activity', value: r?.title, required: true }, { name: 'n', label: 'How often', type: 'number', min: 1, max: 365, value: r?.n ?? 3, required: true }, { name: 'per', label: 'Counted as', type: 'select', value: r?.per ?? 'week', options: per }];
+const read = v => ({ title: v.title, per: v.per, n: Math.max(1, Math.min({ week: 7, month: 28, days: 365 }[v.per], Math.round(+v.n) || 1)) });
+A.newRhythm = block => form('New activity', rhythmFields(), v => { if (!v.title) return false; add({ kind: 'rhythm', block, from: today(), ...read(v) }); commit(); });
+A.editRhythm = id => { const r = item(id); form('Edit activity', rhythmFields(r), v => { if (!v.title) return false; Object.assign(r, read(v)); commit(); }, { del: () => undoable('Activity deleted', () => { S.items = S.items.filter(i => i !== r); S.entries = S.entries.filter(e => e.ref !== id); }) }); };
+
+function render(b, todos) {
+  const rs = S.items.filter(x => x.kind === 'rhythm' && x.block === b.id), ids = new Set(rs.map(r => r.id)), week = weekOf(ui.sel);
+  const list = todos ? S.items.filter(x => x.kind === 'todo' && x.block === b.id) : [];
+  const es = S.entries.filter(e => e.kind === 'did' && ids.has(e.ref)), inWeek = es.filter(e => week.includes(e.date));
+  const touched = [...es.map(e => e.date), ...list.filter(x => x.done).map(x => x.done)].filter(d => d <= today()).sort(), last = touched.at(-1);
+  const status = !last ? '' : last >= weekOf(today())[0] ? 'Touched this week' : 'Not touched this week';
+  const ago = last ? daysBetween(last, today()) : 0;
+  const weekly = rs.filter(r => r.per === 'week'), goal = weekly.reduce((a, r) => a + r.n, 0), got = weekly.reduce((a, r) => a + Math.min(r.n, new Set(inWeek.filter(e => e.ref === r.id).map(e => e.date)).size), 0);
+  const chart = b.chart || !todos;
+  return card(b, html`${last ? html`<p class="mut sm">${status} · ${ago === 0 ? 'last active today' : ago === 1 ? '1 day since last' : `${ago} days since last`}</p>` : ''}
+    ${chart && es.length ? html`<div class="stats"><div><span class="lab">Minutes this week</span><div class="big num">${inWeek.reduce((a, e) => a + e.mins, 0)}</div></div>${goal ? html`<div><span class="lab">Week's goal</span><div class="big num">${pct(got, goal)}%</div></div>` : ''}</div>` : ''}
+    ${rs.length ? html`<ul>${rs.map(rhythmRow)}</ul>` : empty(todos ? 'No activities yet.' : 'Add something you repeat.')}
+    ${chart && es.length ? html`<h3>Per week</h3>${bars(perWeek(es, ui.sel, 8).map((w, i) => ({ n: w.n, label: `${+w.from.slice(5, 7)}/${+w.from.slice(8)}`, on: i === 7 })), `${b.title} per week`)}` : ''}
+    ${todos ? html`${todoList(list, b.id)}${addForm('todo', b.id, 'Add a to-do')}` : ''}`, html`<button class="btn" data-a="newRhythm" data-x="${b.id}">${icon('plus')}Activity</button>`);
+}
+BLOCKS.rhythm = { name: 'Rhythm', desc: 'Things you repeat, like 3 times a week', render: b => render(b, false) };
+BLOCKS.area = { name: 'Area', desc: 'Repeating activities and to-dos together', render: b => render(b, true) };

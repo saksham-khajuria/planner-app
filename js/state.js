@@ -1,0 +1,101 @@
+// The shape of the saved data, the starting tabs, and the check applied to every load and import.
+import { uid, today, isDate, isMonth, isTime, cents, CATS } from './logic.js';
+
+export const VERSION = 1;
+export const COLORS = { amber: '#D98E4A', sage: '#8DA585', rose: '#D9A0A6', coral: '#E58872', peach: '#F0B893', plum: '#A58AA8', slate: '#8A9FB0', sand: '#C9B58E' };
+export const ICONS = ['sun', 'case', 'cal', 'heart', 'coin', 'list', 'star', 'drop', 'book', 'leaf', 'target', 'music'];
+export const GENERAL = ['todo', 'rhythm', 'area', 'tracker', 'counter', 'rating', 'goal', 'events', 'notes'];
+export const SPECIAL = ['summary', 'week', 'cards', 'schedule', 'due', 'coming', 'next', 'top3', 'timer', 'projects', 'calendar', 'monthlist', 'money', 'expenses', 'spending', 'bills'];
+export const CAN_TODAY = ['todo', 'rhythm', 'area', 'tracker', 'counter', 'rating', 'top3', 'projects'];
+
+export const block = (type, title, extra = {}) => ({ id: uid(), type, title, today: false, ...(type === 'counter' ? { goal: 8 } : {}), ...extra });
+
+export function starter() {
+  const on = { today: true }, B = block;
+  return [
+    { id: 'today', name: 'Today', icon: 'sun', color: 'coral', builtin: true, blocks: [B('summary', 'Day summary'), B('week', 'Week'), B('cards', 'Areas'), B('due', 'Due today'), B('schedule', 'Schedule'), B('coming', 'Coming up'), B('notes', 'Notes')] },
+    { id: 'work', name: 'Work', icon: 'case', color: 'amber', builtin: true, blocks: [B('next', 'Next step'), B('top3', 'Top 3', on), B('timer', 'Focus timer'), B('projects', 'Projects', on)] },
+    { id: 'calendar', name: 'Calendar', icon: 'cal', color: 'peach', builtin: true, blocks: [B('calendar', 'Calendar'), B('monthlist', 'This month')] },
+    { id: 'life', name: 'Life', icon: 'heart', color: 'sage', builtin: true, blocks: [B('area', 'Fitness', { ...on, chart: true }), B('area', 'Creativity', on), B('area', 'Chores', on), B('area', 'Admin', on)] },
+    { id: 'money', name: 'Money', icon: 'coin', color: 'slate', builtin: true, blocks: [B('money', 'This month'), B('expenses', 'Expenses'), B('spending', 'Where it went'), B('bills', 'Bills')] },
+  ];
+}
+export function blank() {
+  const now = today();
+  return { v: VERSION, rev: 0, started: now, tabs: starter(), items: [], entries: [], days: {}, template: [], next: null, money: { months: {} },
+    timer: { st: 'idle', mins: 25, left: 1500, end: 0 }, settings: { currency: 'USD', lastBackup: '' }, manual: null, undo: null };
+}
+
+export const TEMPLATES = {
+  blank: { name: 'Blank', desc: 'Start empty and add blocks', blocks: () => [] },
+  todo: { name: 'To-do list', desc: 'Items to tick off, with optional dates', blocks: () => [block('todo', 'To-dos')] },
+  tracker: { name: 'Calendar tracker', desc: 'Tap the days you did something', blocks: () => [block('tracker', 'Days done')] },
+  daily: { name: 'Daily trackers', desc: 'A daily count, plus mood and energy', blocks: () => [block('counter', 'Water', { goal: 8 }), block('rating', 'Mood'), block('rating', 'Energy')] },
+  goal: { name: 'Goal', desc: 'Milestones and days to go', blocks: () => [block('goal', 'Goals')] },
+  routine: { name: 'Routine', desc: 'Morning and evening steps', blocks: () => [block('rhythm', 'Morning'), block('rhythm', 'Evening')] },
+};
+
+/* Fills gaps and drops anything malformed, so a damaged or hand-edited file cannot break the app. */
+const str = (v, max = 5000) => (typeof v === 'string' ? v.slice(0, max) : typeof v === 'number' ? String(v) : '');
+const num = (v, lo, hi, d) => { const n = Number(v); return v !== null && v !== '' && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+const arr = v => (Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : []);
+const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+const date = v => (isDate(v) ? v : '');
+const int = (v, lo, hi, d) => Math.round(num(v, lo, hi, d));
+
+const ITEM = {
+  todo: x => ({ block: str(x.block), ...(x.project !== undefined ? { project: str(x.project) } : {}), due: date(x.due), pri: int(x.pri, 0, 3, 0), done: date(x.done), top: date(x.top), topAt: num(x.topAt, 0, 1e15, 0) }),
+  rhythm: x => { const per = ['week', 'month', 'days'].includes(x.per) ? x.per : 'week'; return { block: str(x.block), per, n: int(x.n, 1, { week: 7, month: 28, days: 365 }[per], 1), from: date(x.from) }; },
+  event: x => (date(x.date) ? { block: str(x.block), date: x.date, time: isTime(x.time) ? x.time : '', cat: x.cat === 'work' ? 'work' : 'personal' } : null),
+  goal: x => ({ block: str(x.block), date: date(x.date), ms: arr(x.ms).map(m => ({ id: str(m.id) || uid(), title: str(m.title, 300), done: !!m.done })) }),
+  note: x => ({ block: str(x.block), text: str(x.text, 50000), date: date(x.date) || today() }),
+  project: () => ({}),
+  bill: x => ({ amount: cents(num(x.amount, 0, 1e9, 0)), day: int(x.day, 1, 31, 1), from: isMonth(x.from) ? x.from : today().slice(0, 7) }),
+};
+const ENTRY = {
+  did: x => ({ ref: str(x.ref), note: str(x.note, 500), mins: int(x.mins, 0, 1440, 0) }),
+  track: x => ({ ref: str(x.ref) }),
+  count: x => ({ ref: str(x.ref), n: num(x.n, 0, 1e6, 0) }),
+  rate: x => ({ ref: str(x.ref), n: int(x.n, 1, 5, 3) }),
+  session: x => ({ mins: int(x.mins, 1, 600, 25), label: str(x.label, 200) }),
+  expense: x => ({ title: str(x.title, 300), amount: cents(num(x.amount, 0, 1e9, 0)), cat: Object.hasOwn(CATS, x.cat) ? x.cat : 'Other' }),
+  paid: x => (isMonth(x.month) ? { ref: str(x.ref), month: x.month, title: str(x.title, 300), amount: cents(num(x.amount, 0, 1e9, 0)) } : null),
+};
+const sched = v => arr(v).map(s => ({ id: str(s.id) || uid(), time: isTime(s.time) ? s.time : '09:00', title: str(s.title, 300), done: !!s.done }));
+
+export function tidy(raw) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.tabs) || !Array.isArray(raw.items) || !Array.isArray(raw.entries)) throw new Error('This is not a Planner backup.');
+  if (raw.v > VERSION) throw new Error('This backup is from a newer version of the app. Update the app first.');
+  const S = blank(), ids = new Set();
+  const fresh = v => { let id = str(v, 80); if (!id || ids.has(id)) id = uid(); ids.add(id); return id; };
+  const tabs = arr(raw.tabs).map(t => ({
+    id: fresh(t.id), name: str(t.name, 40) || 'Tab', icon: ICONS.includes(t.icon) ? t.icon : 'list', color: Object.hasOwn(COLORS, t.color) ? t.color : 'amber', builtin: ['today', 'work', 'calendar', 'life', 'money'].includes(t.id),
+    blocks: arr(t.blocks).filter(b => GENERAL.includes(b.type) || SPECIAL.includes(b.type)).map(b => ({
+      id: fresh(b.id), type: b.type, title: str(b.title, 60) || 'Untitled', today: CAN_TODAY.includes(b.type) && !!b.today,
+      ...(b.type === 'counter' ? { goal: num(b.goal, 1, 1e6, 8) } : {}), ...(b.chart ? { chart: true } : {}),
+    })),
+  }));
+  for (const t of starter()) if (!tabs.some(x => x.id === t.id)) tabs.push(t);
+  const clean = (list, kinds, base) => arr(list).flatMap(x => {
+    const rest = Object.hasOwn(kinds, x.kind) ? kinds[x.kind](x) : null;
+    return rest ? [{ id: fresh(x.id), kind: x.kind, ...base(x), ...rest }] : [];
+  });
+  S.tabs = tabs;
+  S.items = clean(raw.items, ITEM, x => (x.kind === 'note' ? {} : { title: str(x.title, 300) || 'Untitled' }));
+  S.entries = clean(raw.entries, ENTRY, x => ({ date: date(x.date) || today() }));
+  for (const [k, v] of Object.entries(obj(raw.days))) if (isDate(k) && v && typeof v === 'object') {
+    S.days[k] = {};
+    if (Array.isArray(v.schedule)) S.days[k].schedule = sched(v.schedule);
+    if (Array.isArray(v.score)) S.days[k].score = arr(v.score).map(g => ({ name: str(g.name, 40), color: Object.hasOwn(COLORS, g.color) ? g.color : 'amber', done: int(g.done, 0, 1e4, 0), all: int(g.all, 0, 1e4, 0) }));
+  }
+  S.template = sched(raw.template).map(({ id, time, title }) => ({ id, time, title }));
+  if (raw.next && isDate(raw.next.date)) S.next = { text: str(raw.next.text, 500), date: raw.next.date };
+  for (const [k, v] of Object.entries(obj(obj(raw.money).months))) if (isMonth(k)) S.money.months[k] = { income: cents(num(v?.income, 0, 1e9, 0)), budget: cents(num(v?.budget, 0, 1e9, 0)) };
+  const t = obj(raw.timer), mins = int(t.mins, 1, 600, 25);
+  S.timer = { st: ['idle', 'run', 'pause', 'done'].includes(t.st) ? t.st : 'idle', mins, left: num(t.left, 0, mins * 60, mins * 60), end: num(t.end, 0, 1e15, 0) };
+  S.settings = { currency: /^[A-Z]{3}$/.test(raw.settings?.currency) ? raw.settings.currency : 'USD', lastBackup: date(raw.settings?.lastBackup) };
+  if (raw.manual && typeof raw.manual.text === 'string') S.manual = { text: str(raw.manual.text, 200000), date: date(raw.manual.date) || today() };
+  S.started = date(raw.started) || S.started;
+  S.rev = int(raw.rev, 0, 1e12, 0);
+  return S;
+}

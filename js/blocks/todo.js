@@ -1,0 +1,48 @@
+import { S } from '../db.js';
+import { html, A, F, BLOCKS, card, check, ib, icon, empty, addForm, commit, undoable, toast, form, item, add, ui, col, md, plural, render } from '../ui.js';
+import { bar } from '../charts.js';
+import { today, byTodo, PRI, pct, topFor } from '../logic.js';
+
+const PCOL = ['', 'sage', 'peach', 'coral'];
+export const actDay = () => (ui.sel > today() ? today() : ui.sel); // ticks on a future day count for today
+export const dueText = d => (!d ? '' : d === today() ? 'Today' : md(d));
+
+export const todoRow = (x, star = false) => html`<li class="row ${x.done ? 'done' : ''}">${check(x.done, 'todo', x.id, x.title)}
+  <button class="t" data-a="editTodo" data-x="${x.id}"><span class="tx">${x.title}</span>${x.due || star ? html`<small>${x.due ? (!x.done && x.due < today() ? 'Overdue, ' : '') + dueText(x.due) : 'Someday'}</small>` : ''}</button>
+  ${x.pri ? html`<span class="tag" style="${col(PCOL[x.pri])}"><i class="dot"></i>${PRI[x.pri]}</span>` : ''}
+  ${star && !x.done ? html`<button class="ib star" data-a="star" data-x="${x.id}" aria-pressed="${x.top === ui.sel}" aria-label="Top 3: ${x.title}">${icon('star')}</button>` : ''}</li>`;
+
+// Open items, then finished ones behind a button so lists stay short.
+export function todoList(list, key, star) {
+  const open = list.filter(x => !x.done).sort(byTodo), done = list.filter(x => x.done).sort((a, b) => b.done.localeCompare(a.done));
+  const recent = done.filter(x => x.done === today()), old = done.filter(x => x.done !== today()), shown = ui['open' + key];
+  return html`<ul>${[...open, ...recent, ...(shown ? old : [])].map(x => todoRow(x, star))}</ul>${old.length ? html`<button class="btn" data-a="showDone" data-x="${key}">${shown ? 'Hide' : 'Show'} ${old.length} finished</button>` : ''}`;
+}
+A.showDone = k => { ui['open' + k] = !ui['open' + k]; render(); };
+A.todo = id => { const x = item(id), d = actDay(), was = x.done; x.done = was ? '' : d; commit(d, ...(was ? [was] : [])); };
+A.star = id => {
+  const x = item(id);
+  if (x.top === ui.sel) x.top = '';
+  else { if (topFor(S, ui.sel).length >= 3) return toast('The top 3 is full. Remove one first.'); x.top = ui.sel; x.topAt = Date.now(); }
+  commit(ui.sel);
+};
+A.editTodo = id => {
+  const x = item(id), lists = S.tabs.flatMap(t => t.blocks.filter(b => ['todo', 'area'].includes(b.type)).map(b => ['b:' + b.id, `${t.name}: ${b.title}`]));
+  const projects = [['p:', 'Work: no project'], ...S.items.filter(i => i.kind === 'project').map(p => ['p:' + p.id, 'Work: ' + p.title])];
+  form('Edit to-do', [{ name: 'title', label: 'Title', value: x.title, required: true }, { name: 'due', label: 'Due date (optional)', type: 'date', value: x.due },
+    { name: 'pri', label: 'Priority', type: 'select', value: x.pri, options: [[0, 'None'], [1, 'Low'], [2, 'Medium'], [3, 'High']] },
+    { name: 'home', label: 'List', type: 'select', value: x.project !== undefined ? 'p:' + x.project : 'b:' + x.block, options: [...projects, ...lists] }],
+  v => {
+    if (!v.title) return false;
+    x.title = v.title; x.due = v.due; x.pri = +v.pri;
+    if (v.home[0] === 'p') { x.project = v.home.slice(2); x.block = ''; } else { delete x.project; x.block = v.home.slice(2); }
+    commit();
+  }, { del: () => undoable('To-do deleted', () => { S.items = S.items.filter(i => i !== x); }) });
+};
+export const newTodo = o => add({ kind: 'todo', block: '', due: '', pri: 0, done: '', top: '', topAt: 0, ...o });
+F.todo = (v, id) => { if (v.title) { newTodo({ title: v.title, block: id }); commit(); return true; } };
+
+BLOCKS.todo = { name: 'To-do list', desc: 'Items to tick off, with optional dates', render: b => {
+  const l = S.items.filter(x => x.kind === 'todo' && x.block === b.id), n = l.filter(x => x.done).length;
+  return card(b, html`${l.length ? bar(pct(n, l.length), b.title) : empty('Nothing here yet.')}${todoList(l, b.id)}${addForm('todo', b.id, 'Add a to-do')}`, l.length ? html`<span class="mut sm num">${n} of ${l.length}</span>` : '');
+}, stat: b => { const n = S.items.filter(x => x.kind === 'todo' && x.block === b.id && !x.done).length; return plural(n, 'item') + ' left'; } };
