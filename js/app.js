@@ -12,7 +12,7 @@ onRender(() => {
   const head = $('#head'), view = $('#view'), nav = $('#tabs'), x = nav.scrollLeft, el = document.activeElement;
   // Keep half-typed text and the cursor when something else on the page changes.
   const typed = new Map([...view.querySelectorAll('form input')].filter(i => i.value).map(i => [keyOf(i), i.value])), focus = view.contains(el) && (el.form ? { form: keyOf(el) } : el.dataset?.a ? { a: el.dataset.a, x: el.dataset.x } : null);
-  head.innerHTML = html`<div class="top"><b>Planner</b><button class="btn" data-a="logger">${icon('pen')}Log</button>${ib('menu', 'Menu', 'menu')}</div>`;
+  head.innerHTML = html`<div class="top"><b>Planner</b><button class="btn" data-a="logger">${icon('pen')}Log</button>${ib('menu', 'Menu', 'menu')}</div>${ui.update ? html`<div class="notice upd" role="status"><span>A new version is ready.</span><button class="btn" data-a="update">Update</button></div>` : ''}`;
   nav.innerHTML = tabRow();
   $('#fab').innerHTML = html`<button data-a="${{ money: 'newExpense', work: 'newTask' }[ui.tab] || 'quick'}" aria-label="${{ money: 'New expense', work: 'New task' }[ui.tab] || 'Quick add'}">${icon('plus')}</button>`;
   view.className = ui.enter ? `enter ${ui.slide || ''}` : ''; ui.slide = '';
@@ -83,16 +83,27 @@ document.addEventListener('visibilitychange', async () => {
   registration?.update().catch(() => {});
 });
 
-let registration;
+let registration, asked = false, touched = false;
+for (const k of ['pointerdown', 'keydown']) document.addEventListener(k, () => { touched = true; }, { once: true, capture: true });
+const install = w => { asked = true; flush(); w.postMessage('activate'); }; // the page reloads once the new version takes over
 async function offline() {
   if (!('serviceWorker' in navigator)) return;
-  let asked = false; const had = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && asked) location.reload(); });
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && asked) { try { sessionStorage.setItem('planner-updated', '1'); } catch { /* optional */ } location.reload(); } });
   registration = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
-  const offer = w => { if (w && navigator.serviceWorker.controller) toast('Update ready', 'Update', () => { asked = true; w.postMessage('activate'); }, 0); };
-  offer(registration.waiting);
-  registration.addEventListener('updatefound', () => { const w = registration.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed') offer(w); }); });
+  // One that was already waiting goes in straight away, unless something has been touched since opening.
+  if (registration.waiting && had && !touched) return install(registration.waiting);
+  const offer = w => { if (w && navigator.serviceWorker.controller) { ui.update = true; render(); } }, watch = w => w?.addEventListener('statechange', () => { if (w.state === 'installed') offer(w); });
+  offer(registration.waiting); watch(registration.installing);
+  registration.addEventListener('updatefound', () => watch(registration.installing));
 }
+A.update = async () => {
+  close(); if (registration?.waiting) return install(registration.waiting);
+  toast('Checking for updates…', '', null, 0);
+  try { if (!registration) throw 0; await registration.update(); } catch { return toast('Could not check. Make sure you are online, then try again.'); }
+  const w = registration.installing; if (!w && !registration.waiting) return toast('You have the latest version.');
+  if (w) { toast('Downloading the new version…', '', null, 0); w.addEventListener('statechange', () => { if (w.state === 'installed') toast('Downloaded. Tap Update at the top.'); else if (w.state === 'redundant') toast('The download did not finish. Try again.'); }); }
+};
 
 onSaveError(() => toast('Could not save. Export a backup now, then reopen the app.', 'Export', () => A.export(), 0));
 try {
@@ -103,4 +114,5 @@ try {
   console.error(e); // Never start empty over data that failed to open.
   $('#view').innerHTML = html`<section class="card"><h2>Planner could not open your data</h2><p class="mut" style="margin:8px 0">Nothing has been changed. Close the app fully and open it again.</p></section>`;
 }
+try { if (sessionStorage.getItem('planner-updated')) { sessionStorage.removeItem('planner-updated'); toast('Planner is up to date.'); } } catch { /* optional */ }
 offline().catch(e => console.warn('Offline mode is not available', e));

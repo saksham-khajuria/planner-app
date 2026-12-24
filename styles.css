@@ -141,3 +141,4 @@ select.fi{padding-right:34px;background-image:url("data:image/svg+xml,%3Csvg xml
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 .pick1{display:flex;align-items:center;justify-content:space-between;margin:6px 0 8px}.pick1 b{font-weight:500}
 .catl{margin-top:12px;border-top:1px solid var(--line);padding-top:6px}.catl button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:4px 8px;border-radius:12px;text-align:left}.catl .t{flex:1;min-width:0;overflow-wrap:anywhere}.catl button[aria-pressed=true]{background:var(--soft)}.catl .dim{opacity:.55}.pc1{width:38px;text-align:right}
+.upd{margin:0 14px 8px;padding:4px 6px 4px 16px;border-radius:99px}

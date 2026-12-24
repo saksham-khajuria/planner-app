@@ -4,6 +4,7 @@ import { html, A, F, $, show, close, ask, commit, since, toast, render, ui, ib, 
 import { runLog, instructions } from './logger.js';
 import { today, diff, revert, daysBetween } from './logic.js';
 import { tidy } from './state.js';
+import { RELEASE } from './version.js';
 
 /* logger */
 const results = r => html`<ul class="res">${r.map(x => html`<li><span class="${x.ok ? '' : 'bad'}" aria-label="${x.ok ? 'OK' : 'Problem'}">${x.ok ? '✓' : '!'}</span><span class="${x.ok ? '' : 'bad'}">${x.msg}${x.ok ? '' : html`<small>${x.line}</small>`}</span></li>`)}</ul>`;
@@ -33,7 +34,7 @@ A.logUndo = () => { const u = S.undo; if (!u) return; revert(S, u); S.undo = nul
 A.logCopy = async () => { const t = instructions(S); try { await navigator.clipboard.writeText(t); toast('Copied. Paste it at the start of a chat with Claude or any AI.'); } catch { show('AI instructions', html`<p class="mut sm">Select all and copy.</p><textarea class="fi" style="height:50dvh" readonly>${'\n' + t}</textarea>`); } };
 
 /* menu */
-A.menu = () => show('Menu', html`${[['manual', 'Manual', S.manual ? 'Your work manual' : 'Not imported yet'], ['backup', 'Backup', S.settings.lastBackup ? `Last export ${md(S.settings.lastBackup)}` : 'Never exported'], ['newTab', 'New tab', 'Add your own tab to the bar'], ['settings', 'Settings', `Currency: ${S.settings.currency}`]].map(([a, t, d]) => html`<button class="opt" data-a="${a}">${t}<small>${d}</small></button>`)}`);
+A.menu = () => show('Menu', html`${[['manual', 'Manual', S.manual ? 'Your work manual' : 'Not imported yet'], ['backup', 'Backup', S.settings.lastBackup ? `Last export ${md(S.settings.lastBackup)}` : 'Never exported'], ['newTab', 'New tab', 'Add your own tab to the bar'], ['settings', 'Settings', `Currency: ${S.settings.currency}`], ['update', ui.update ? 'Install the update' : 'Check for updates', `This version: ${RELEASE}`]].map(([a, t, d]) => html`<button class="opt" data-a="${a}">${t}<small>${d}</small></button>`)}`);
 A.settings = () => { show('Settings', html`<form data-f="settings" data-c="settings">${fields([{ name: 'currency', label: 'Currency', type: 'select', value: S.settings.currency, options: [['USD', 'US dollar ($)'], ['INR', 'Indian rupee (₹)'], ['EUR', 'Euro (€)'], ['GBP', 'British pound (£)'], ['CAD', 'Canadian dollar (CA$)']] }])}<p class="mut sm" style="margin-top:10px">This changes the symbol only. Amounts are not converted.</p><div class="fa"><button class="btn p">Done</button></div></form>`); };
 F.settings = close;
 export const saveSettings = el => { S.settings.currency = el.value; commit(); };
