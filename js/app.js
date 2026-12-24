@@ -15,7 +15,7 @@ onRender(() => {
   head.innerHTML = html`<div class="top"><b>Planner</b><button class="btn" data-a="logger">${icon('pen')}Log</button>${ib('menu', 'Menu', 'menu')}</div>`;
   nav.innerHTML = tabRow();
   $('#fab').innerHTML = html`<button data-a="${{ money: 'newExpense', work: 'newTask' }[ui.tab] || 'quick'}" aria-label="${{ money: 'New expense', work: 'New task' }[ui.tab] || 'Quick add'}">${icon('plus')}</button>`;
-  view.className = ui.enter ? 'enter' : '';
+  view.className = ui.enter ? `enter ${ui.slide || ''}` : ''; ui.slide = '';
   view.innerHTML = html`${backupDue() ? html`<div class="notice"><span>It is time to back up your planner.</span><button class="btn" data-a="backup">Back up</button>${ib('x', 'Remind me tomorrow', 'snooze')}</div>` : ''}${tabView()}`;
   for (const i of view.querySelectorAll('form input')) { const k = keyOf(i); if (typed.has(k)) i.value = typed.get(k); if (focus?.form === k) i.focus({ preventScroll: true }); }
   if (focus?.a) [...view.querySelectorAll(`[data-a="${focus.a}"]`)].find(b => b.dataset.x === focus.x)?.focus({ preventScroll: true });
@@ -29,9 +29,34 @@ let press = null, held = false;
 const letGo = () => { clearTimeout(press?.t); press = null; };
 document.addEventListener('pointerdown', e => { held = false; letGo(); const el = e.target.closest('[data-hold]'); if (el && !e.button) press = { x: e.clientX, y: e.clientY, t: setTimeout(() => { press = null; held = true; A.hold(el.dataset.hold); }, 500) }; });
 document.addEventListener('pointermove', e => { if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) letGo(); });
-for (const k of ['pointerup', 'pointercancel']) document.addEventListener(k, letGo);
+for (const k of ['pointerup', 'pointercancel']) document.addEventListener(k, () => { letGo(); setTimeout(() => { held = false; }, 400); }); // never swallow a later tap
 document.addEventListener('contextmenu', e => { if (e.target.closest('[data-hold]')) e.preventDefault(); });
 document.addEventListener('click', e => { if (held) { held = false; e.preventDefault(); e.stopPropagation(); } }, true);
+
+// Swipe left for the next tab, right for the one before. On a page inside a tab, right goes back.
+// Only a quick, clearly sideways swipe counts. The screen's edges belong to the phone's own gestures.
+let swipe = null;
+const EDGE = 24, FAR = 60, QUICK = 700;
+// Stop a page that is still gliding from a scroll, so the next one starts at its top.
+let scrolled = -1e4; addEventListener('scroll', () => { scrolled = performance.now(); }, { passive: true });
+const halt = () => { const r = document.documentElement; r.style.overflow = 'hidden'; setTimeout(() => { r.style.overflow = ''; scrollTo(0, 0); }, 400); };
+const scrolls = el => { for (; el && el !== document.body; el = el.parentElement) if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true; return false; };
+document.addEventListener('touchstart', e => {
+  const t = e.touches[0], el = e.target; swipe = null;
+  if (e.touches.length > 1 || $('#dlg').open || t.clientX < EDGE || t.clientX > innerWidth - EDGE || (visualViewport?.scale || 1) > 1.05) return;
+  if (el.closest('input,textarea,select,#toast') || document.activeElement?.matches('input,textarea,select') || scrolls(el)) return;
+  swipe = { x: t.clientX, y: t.clientY, at: e.timeStamp, gliding: performance.now() - scrolled < 300 };
+}, { passive: true });
+// Once it is clearly sideways, the page must not scroll as well.
+document.addEventListener('touchmove', e => { const t = e.touches[0]; if (swipe && e.cancelable && Math.abs(t.clientX - swipe.x) > 8 && Math.abs(t.clientX - swipe.x) > 2 * Math.abs(t.clientY - swipe.y)) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchcancel', () => { swipe = null; });
+document.addEventListener('touchend', e => {
+  const s = swipe, t = e.changedTouches[0]; swipe = null; if (!s || held || $('#dlg').open) return;
+  const dx = t.clientX - s.x, dy = t.clientY - s.y; if (Math.abs(dx) < FAR || Math.abs(dx) < 2 * Math.abs(dy) || e.timeStamp - s.at > QUICK) return;
+  const to = S.tabs[S.tabs.indexOf(current()) + (dx < 0 ? 1 : -1)];
+  held = true; // the swipe is not also a tap
+  if (ui.pages.length) { if (dx > 0) { ui.slide = 'prev'; A.back(); } } else if (to) { ui.slide = dx < 0 ? 'next' : 'prev'; if (s.gliding) halt(); A.tab(to.id); }
+});
 
 document.addEventListener('click', e => {
   if (e.target.id === 'dlg') { const r = e.target.getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) close(); return; }

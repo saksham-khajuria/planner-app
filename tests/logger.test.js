@@ -8,7 +8,7 @@ const now = '2026-12-23', eq = assert.deepEqual;
 function setup() {
   const S = blank(), life = S.tabs.find(t => t.id === 'life').blocks.filter(b => b.type === 'area');
   S.tabs.push({ id: 'h', name: 'Health', icon: 'drop', color: 'slate', blocks: [block('counter', 'Water'), block('rating', 'Mood'), block('tracker', 'Vitamins'), block('todo', 'List')] });
-  S.tabs[0].blocks.push(block('top3', 'Top 3'));
+  S.tabs[1].blocks.push(block('top3', 'Top 3'));
   S.items.push({ id: 'gym', kind: 'rhythm', title: 'Gym', per: 'week', n: 3, block: life[0].id, from: '' }, { id: 'rent', kind: 'bill', title: 'Rent', amount: 900, day: 1, from: '2026-01' });
   return S;
 }

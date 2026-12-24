@@ -51,6 +51,8 @@ main{max-width:720px;margin:auto;padding:4px 14px calc(150px + env(safe-area-ins
 .big{font-size:36px;line-height:1.1}
 .enter .card{animation:in .45s cubic-bezier(.2,.7,.2,1) backwards}.enter .card:nth-child(2){animation-delay:.04s}.enter .card:nth-child(n+3){animation-delay:.08s}
 @keyframes in{from{opacity:0;transform:translateY(12px)}}
+.enter.next .card{animation-name:fromr}.enter.prev .card{animation-name:froml}@keyframes fromr{from{opacity:0;transform:translateX(36px)}}@keyframes froml{from{opacity:0;transform:translateX(-36px)}}
+body{touch-action:pan-y pinch-zoom}
 
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 16px;border-radius:99px;font-size:14px;font-weight:500;background:var(--soft)}
 .btn:active,.ib:active{transform:scale(.96)}.btn.p{background:var(--ink);color:var(--bg)}.btn.d{color:#A3301C}.btn:disabled{opacity:.45}

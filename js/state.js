@@ -1,7 +1,7 @@
 // The shape of the saved data, the starting tabs, and the check applied to every load and import.
 import { uid, today, isDate, isMonth, isTime, cents, pruneProject, scoreGroups } from './logic.js';
 
-export const VERSION = 10; // 2: activity records name their item as itemId; day view and tracker blocks. 3: daily checklist near the top of the day. 4: Pomodoro count in Work, timer at the end. 5: Money is an expense log, with your own categories. 6: tab order. 7: tasks have steps, activities can have no target. 8: Work opens with Tasks and Projects, and lists simple tasks. 9: a Fun area in Life. 10: pinned items in Work and Life, latest notes in Life
+export const VERSION = 11; // 2: activity records name their item as itemId; day view and tracker blocks. 3: daily checklist near the top of the day. 4: Pomodoro count in Work, timer at the end. 5: Money is an expense log, with your own categories. 6: tab order. 7: tasks have steps, activities can have no target. 8: Work opens with Tasks and Projects, and lists simple tasks. 9: a Fun area in Life. 10: pinned items in Work and Life, latest notes in Life. 11: Today first in the bar
 export const COLORS = { amber: '#D98E4A', sage: '#8DA585', rose: '#D9A0A6', coral: '#E58872', peach: '#F0B893', plum: '#A58AA8', slate: '#8A9FB0', sand: '#C9B58E' };
 export const ICONS = ['sun', 'case', 'cal', 'heart', 'coin', 'list', 'star', 'drop', 'book', 'leaf', 'target', 'music'];
 export const GENERAL = ['todo', 'rhythm', 'area', 'tracker', 'counter', 'rating', 'goal', 'events', 'notes'];
@@ -82,7 +82,7 @@ function upgrade10(tabs) {
   if (life) life.blocks.unshift(...[['pins', 'Top 3'], ['latest', 'Notes']].filter(([k]) => !has(life, k)).map(([k, v]) => block(k, v)));
 }
 // The bottom bar, left to right. Tabs someone added come after these.
-const BAR = ['work', 'calendar', 'today', 'money', 'life'], place = t => (BAR.indexOf(t.id) + 1 || 9);
+const BAR = ['today', 'work', 'life', 'calendar', 'money'], place = t => (BAR.indexOf(t.id) + 1 || 9);
 const inOrder = tabs => tabs.sort((a, b) => place(a) - place(b));
 
 export function starter() {
@@ -154,7 +154,6 @@ export function tidy(raw) {
   if (!(raw.v >= 3)) upgrade3(tabs);
   if (!(raw.v >= 4)) upgrade4(tabs);
   if (!(raw.v >= 5)) upgrade5(tabs, raw);
-  if (!(raw.v >= 6)) inOrder(tabs);
   if (!(raw.v >= 7)) upgrade7(tabs, raw);
   if (!(raw.v >= 8)) upgrade8(tabs);
   for (const t of starter()) if (!tabs.some(x => x.id === t.id)) tabs.push(t);
@@ -166,6 +165,7 @@ export function tidy(raw) {
   S.items = clean(raw.items, ITEM, x => (x.kind === 'note' ? {} : { title: str(x.title, 300) || 'Untitled' }));
   if (!(raw.v >= 9)) upgrade9(S);
   if (!(raw.v >= 10)) upgrade10(tabs);
+  if (!(raw.v >= 11)) inOrder(tabs);
   S.entries = clean(raw.entries, ENTRY, x => ({ date: date(x.date) || today() }));
   for (const [k, v] of Object.entries(obj(raw.days))) if (isDate(k) && v && typeof v === 'object') {
     S.days[k] = {};
