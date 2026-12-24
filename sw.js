@@ -1,6 +1,6 @@
 // Serves the app from the phone. VERSION and FILES are written by `npm run stamp`.
-const VERSION = '0994820522c3';
-const FILES = ["./","fonts/fraunces-latin-ext.woff2","fonts/fraunces-latin.woff2","fonts/inter-latin-ext.woff2","fonts/inter-latin.woff2","icons/photo-180.png","icons/photo-192.png","icons/photo-512.png","index.html","js/app.js","js/blocks/day.js","js/blocks/general.js","js/blocks/money.js","js/blocks/rhythm.js","js/blocks/todo.js","js/blocks/trackers.js","js/blocks/work.js","js/charts.js","js/db.js","js/logger.js","js/logic.js","js/more.js","js/paste.js","js/state.js","js/tabs.js","js/ui.js","manifest.webmanifest","styles.css"];
+const VERSION = '1d63abd032aa';
+const FILES = ["./","fonts/fraunces-latin-ext.woff2","fonts/fraunces-latin.woff2","fonts/inter-latin-ext.woff2","fonts/inter-latin.woff2","icons/photo-180.png","icons/photo-192.png","icons/photo-512.png","index.html","js/app.js","js/blocks/day.js","js/blocks/general.js","js/blocks/money.js","js/blocks/pins.js","js/blocks/rhythm.js","js/blocks/todo.js","js/blocks/trackers.js","js/blocks/work.js","js/charts.js","js/db.js","js/logger.js","js/logic.js","js/more.js","js/paste.js","js/state.js","js/tabs.js","js/ui.js","manifest.webmanifest","styles.css"];
 const PREFIX = 'planner-app-', CACHE = PREFIX + VERSION;
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))));

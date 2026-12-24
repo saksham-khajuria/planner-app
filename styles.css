@@ -40,6 +40,7 @@ main{max-width:720px;margin:auto;padding:4px 14px calc(150px + env(safe-area-ins
 .tile{display:flex;flex-direction:column;gap:6px;min-height:116px;padding:16px;border-top:4px solid var(--c);overflow-wrap:anywhere}.tile:active,.go:active{transform:scale(.98)}
 .tile b,.go b{font:400 19px/1.25 var(--serif)}.tile small{color:var(--mut);font-size:13px;line-height:1.4}.tile .bar{margin-top:auto;display:block;width:100%}
 .go{padding:0}.go button{display:grid;gap:6px;width:100%;padding:16px 18px;overflow-wrap:anywhere}.go .ch{margin:0;min-height:0}
+.mini .tile{min-height:0;padding:12px 14px;border-top-width:3px;gap:3px}.mini .tile b{font:500 15px/1.35 var(--sans,inherit);font-family:inherit}.tile.slot{flex-direction:row;align-items:center;justify-content:center;min-height:60px;background:none;box-shadow:none;border:1.5px dashed var(--line);color:var(--mut);font-size:14px}.opt:disabled{opacity:.45}
 .sec{display:flex;align-items:center;justify-content:space-between;padding:6px 4px 0}
 .back{display:inline-flex;align-items:center;gap:4px;min-height:44px;color:var(--mut);font-weight:500;font-size:14px;margin-left:-4px;max-width:100%}.back span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.th h1{overflow-wrap:anywhere;min-width:0}
 .cur{padding:20px}.cur h2{font-size:27px;margin:2px 0 12px}.cur h2 button{width:100%;min-height:44px}.crumb{display:inline-flex;align-items:center;gap:8px;min-height:44px;color:var(--mut);font-weight:500;font-size:14px;overflow-wrap:anywhere}p.crumb{min-height:32px}
@@ -71,7 +72,7 @@ textarea.fi{resize:vertical;min-height:110px;line-height:1.5}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--c);flex:none;display:inline-block}
 .tag{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 9px;border-radius:99px;background:var(--soft);white-space:nowrap}
 .star{color:var(--mut)}.star[aria-pressed=true]{color:#B8692A}.star[aria-pressed=true] svg{fill:currentColor}
-.note{white-space:pre-wrap;overflow-wrap:anywhere}
+.note{white-space:pre-wrap;overflow-wrap:anywhere}.note.two{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 
 .bar{height:6px;border-radius:99px;background:var(--track);overflow:hidden}.bar i{display:block;height:100%;border-radius:99px;background:var(--c)}
 .enter .bar i{animation:grow .7s cubic-bezier(.2,.7,.2,1) backwards;transform-origin:left}@keyframes grow{from{transform:scaleX(0)}}

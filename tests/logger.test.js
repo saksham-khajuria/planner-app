@@ -6,7 +6,7 @@ import { diff, revert, countFor, todoOn, todoDue, spanOf, hm, timeOn } from '../
 
 const now = '2026-12-23', eq = assert.deepEqual;
 function setup() {
-  const S = blank(), life = S.tabs.find(t => t.id === 'life').blocks;
+  const S = blank(), life = S.tabs.find(t => t.id === 'life').blocks.filter(b => b.type === 'area');
   S.tabs.push({ id: 'h', name: 'Health', icon: 'drop', color: 'slate', blocks: [block('counter', 'Water'), block('rating', 'Mood'), block('tracker', 'Vitamins'), block('todo', 'List')] });
   S.tabs[0].blocks.push(block('top3', 'Top 3'));
   S.items.push({ id: 'gym', kind: 'rhythm', title: 'Gym', per: 'week', n: 3, block: life[0].id, from: '' }, { id: 'rent', kind: 'bill', title: 'Rent', amount: 900, day: 1, from: '2026-01' });
@@ -76,7 +76,7 @@ const want = [['Report for Alex', '2026-12-22', '2026-12-22'], ['Fixing', '2026-
 test('a pasted checklist goes to the right day, with Time winning over a timestamp', () => {
   const S = setup(), r = runLog(list, S, now); eq(r.results.filter(x => !x.ok), []); eq(todos(r.state), want);
   const u = structuredClone(r.state); revert(u, diff(S, r.state)); eq(todos(u), []);
-  const items = r.state.items, life = S.tabs.find(t => t.id === 'life').blocks; eq(items.find(i => i.title === 'Gym' && i.kind === 'todo').block, life[0].id); eq(items.find(i => i.title === 'Cook').block, life.find(b => b.title === 'Admin').id); eq(items.find(i => i.title === 'Fixing').block, '');
+  const items = r.state.items, life = S.tabs.find(t => t.id === 'life').blocks.filter(b => b.type === 'area'); eq(items.find(i => i.title === 'Gym' && i.kind === 'todo').block, life[0].id); eq(items.find(i => i.title === 'Cook').block, life.find(b => b.title === 'Admin').id); eq(items.find(i => i.title === 'Fixing').block, '');
 });
 test('prefix before the box, headings, odd spaces and a missing dash read the same', () => {
   const front = list.replace(/- (\[.\]) (Work|Life) - /g, '$2 - $1 '), heads = `Work\n${list.split('\n').filter(l => l.includes('Work')).join('\n')}\n\n## Life:\n${list.split('\n').filter(l => l.includes('Life')).join('\n')}`.replace(/(\[.\]) (Work|Life) - /g, '$1 ');

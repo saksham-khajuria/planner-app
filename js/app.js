@@ -5,7 +5,7 @@ import { tabRow, tabView, current, C } from './tabs.js';
 import { backupDue, saveSettings } from './more.js';
 import './blocks/todo.js'; import './blocks/rhythm.js'; import './blocks/trackers.js'; import './blocks/general.js';
 import { tick, again } from './blocks/work.js';
-import './blocks/day.js'; import './blocks/money.js';
+import './blocks/pins.js'; import './blocks/day.js'; import './blocks/money.js';
 
 const keyOf = i => `${i.form?.dataset.f}|${i.form?.dataset.x}|${i.name}`;
 onRender(() => {

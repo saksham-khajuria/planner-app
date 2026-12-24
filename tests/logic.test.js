@@ -6,6 +6,7 @@ import { blank, block, tidy, TEMPLATES } from '../js/state.js';
 const eq = assert.deepEqual;
 const did = (S, ref, ...dates) => dates.forEach(date => S.entries.push({ id: L.uid(), kind: 'did', itemId: ref, date, note: '', mins: 0 }));
 const todo = o => ({ id: L.uid(), kind: 'todo', title: 'x', block: '', due: '', pri: 0, done: '', note: '', top: '', topAt: 0, ...o });
+const areas = S => S.tabs.find(t => t.id === 'life').blocks.filter(b => b.type === 'area');
 const DAY = ['summary', 'week', 'didrow', 'cards', 'due', 'donelist', 'schedule', 'coming', 'grid', 'notes'];
 
 test('dates cross daylight saving, months and years', () => {
@@ -124,10 +125,10 @@ test('version 1 data upgrades without losing anything', () => {
   const T = types => types.map(type => ({ id: type + '1', type, title: type === 'due' ? 'Due today' : 'x', today: false }));
   old.tabs[2].blocks = T(['summary', 'week', 'cards', 'due', 'schedule', 'coming', 'notes']); old.tabs[4].blocks = old.tabs[4].blocks.slice(0, -1);
   old.entries = [{ id: 'd', kind: 'did', date: '2026-12-28', ref: 'gym', note: 'legs', mins: 45 }];
-  old.items = [{ id: 'gym', kind: 'rhythm', title: 'Gym', per: 'week', n: 3, block: old.tabs[4].blocks[0].id, from: '2026-12-24' }];
-  const S = tidy(old); eq(S.v, 9); eq(S.entries[0].itemId, 'gym'); eq(L.didDates(S, 'gym'), ['2026-12-28']);
+  old.items = [{ id: 'gym', kind: 'rhythm', title: 'Gym', per: 'week', n: 3, block: areas(old)[0].id, from: '2026-12-24' }];
+  const S = tidy(old); eq(S.v, 10); eq(S.entries[0].itemId, 'gym'); eq(L.didDates(S, 'gym'), ['2026-12-28']);
   eq(S.tabs[2].blocks.map(b => b.type), DAY);
-  eq([S.tabs[2].blocks[1].id, S.tabs[4].blocks.at(-1).type, S.tabs[4].blocks.length], ['week1', 'grid', 6]); eq(tidy(S), S);
+  eq([S.tabs[2].blocks[1].id, S.tabs[4].blocks.at(-1).type, S.tabs[4].blocks.length], ['week1', 'grid', 8]); eq(tidy(S), S);
   old.tabs[2].blocks = T(['notes', 'due', 'summary']); eq(tidy(old).tabs[2].blocks.slice(0, 3).map(b => b.type), ['notes', 'due', 'summary']);
 });
 test('version 2 days gain the checklist near the top, unless the order was customised', () => {
@@ -137,7 +138,7 @@ test('version 2 days gain the checklist near the top, unless the order was custo
   old.tabs[2].blocks = T(was.toReversed()); eq(tidy(old).tabs[2].blocks.map(x => x.type), was.toReversed().filter(k => k !== 'top3'));
 });
 test('a one-time to-do becomes an activity with a separate tick per date, and is never due', () => {
-  const S = blank(), a = S.tabs[4].blocks[1].id;
+  const S = blank(), a = areas(S)[1].id;
   S.items.push({ ...todo({ id: 'g', title: 'Gym', done: '2026-12-23' }), block: a, due: '' }, { ...todo({ id: 'p', title: 'Passport' }), block: a, due: '2026-12-30' });
   eq(L.couldRepeat(S).map(x => x.id), ['g']); L.makeActivity(S, 'g', '2026-12-24');
   eq(L.didDates(S, 'g'), ['2026-12-23']); eq(L.couldRepeat(S), []); eq(tidy(S), S);
@@ -151,8 +152,8 @@ test('Pomodoros can be set by number for one day without touching another', () =
 });
 test('version 3 Work tab gains the current task, count and log, with the timer last', () => {
   const old = JSON.parse(JSON.stringify(blank())), w = old.tabs[0], T = l => l.map(type => ({ id: type + '1', type, title: 'x', today: false })); old.v = 3;
-  w.blocks = T(['next', 'top3', 'timer', 'projects']); eq(tidy(old).tabs[0].blocks.map(b => b.type), ['tasks', 'focus', 'projects', 'pomos', 'worklog', 'timer']);
-  w.blocks = T(['projects', 'top3']); eq(tidy(old).tabs[0].blocks.map(b => b.type), ['tasks', 'focus', 'projects', 'pomos', 'worklog']);
+  w.blocks = T(['next', 'top3', 'timer', 'projects']); eq(tidy(old).tabs[0].blocks.map(b => b.type), ['tasks', 'focus', 'pins', 'projects', 'pomos', 'worklog', 'timer']);
+  w.blocks = T(['projects', 'top3']); eq(tidy(old).tabs[0].blocks.map(b => b.type), ['tasks', 'focus', 'pins', 'projects', 'pomos', 'worklog']);
 });
 test('expense categories: your own are kept, reused whatever the case, and safe with odd names', () => {
   const S = blank(), e = (id, date, amount, cat) => S.entries.push({ id, kind: 'expense', date, amount, cat, title: 'x' });
@@ -194,26 +195,33 @@ test('finishing the last task clears its project, keeps the history, and can be 
   eq(tidy(S), S); L.reopenTask(S, a); eq([L.projectOf(S, a), S.items.at(-1).id, a.done], ['App', 'p', '']);
 });
 test('activities with no target only ever add to the day', () => {
-  const S = blank(), now = '2026-12-23', a = S.tabs[4].blocks[0].id; S.items.push(...['gym', 'run'].map(id => ({ id, kind: 'rhythm', title: id, per: 'any', n: 1, block: a, from: '' })));
+  const S = blank(), now = '2026-12-23', a = areas(S)[0].id; S.items.push(...['gym', 'run'].map(id => ({ id, kind: 'rhythm', title: id, per: 'any', n: 1, block: a, from: '' })));
   eq(L.scoreGroups(S, now, now), []); did(S, 'gym', now); eq(L.scoreGroups(S, now, now).map(g => [g.name, g.done, g.all]), [['Life', 1, 1]]); eq(L.tally(S.items[0], [now], '2026-12-20'), { n: 1, of: 0, span: '' });
 });
 test('version 6 data: every-day defaults lose their target, real targets stay, finished projects go', () => {
   const old = JSON.parse(JSON.stringify(blank())), T = l => l.map(type => ({ id: type + '1', type, title: type === 'didrow' ? 'Daily checklist' : 'x', today: type === 'projects' })); old.v = 6;
   const r = (id, per, n) => ({ id, kind: 'rhythm', title: id, per, n, block: '', from: '' });
   old.tabs[0].blocks = T(['next', 'pomos', 'top3', 'projects', 'timer']); old.items = [r('a', 'days', 1), r('b', 'week', 3), r('c', 'days', 2), { id: 'p', kind: 'project', title: 'Old' }, { id: 'q', kind: 'project', title: 'Empty' }, todo({ id: 't', project: 'p', done: '2026-12-20' })];
-  old.items[0].block = old.items[1].block = old.tabs[4].blocks[0].id; old.entries = [{ id: 'e', kind: 'did', itemId: 'b', date: '2026-12-01', note: '', mins: 0 }]; old.days = { '2026-12-01': { score: [{ name: 'Life', color: 'sage', done: 1, all: 2 }] } };
+  old.items[0].block = old.items[1].block = areas(old)[0].id; old.entries = [{ id: 'e', kind: 'did', itemId: 'b', date: '2026-12-01', note: '', mins: 0 }]; old.days = { '2026-12-01': { score: [{ name: 'Life', color: 'sage', done: 1, all: 2 }] } };
   const S = tidy(old); eq(S.days['2026-12-01'].score, [{ name: 'Life', color: 'sage', done: 1, all: 1 }]); eq(S.items.filter(x => x.kind === 'rhythm').map(x => x.per), ['any', 'week', 'days', 'any']); eq(S.items.filter(x => x.kind === 'project').map(x => x.id), ['q']); eq(S.items.find(x => x.id === 't').was, 'Old');
-  eq(S.tabs[0].blocks.map(b => b.type), ['tasks', 'focus', 'projects', 'pomos', 'worklog', 'timer']); old.next = { text: 'x', date: '2026-12-20' }; eq(tidy(old).tabs[0].blocks.map(b => b.type), ['tasks', 'focus', 'projects', 'pomos', 'next', 'worklog', 'timer']); eq(tidy(S), S);
+  eq(S.tabs[0].blocks.map(b => b.type), ['tasks', 'focus', 'pins', 'projects', 'pomos', 'worklog', 'timer']); old.next = { text: 'x', date: '2026-12-20' }; eq(tidy(old).tabs[0].blocks.map(b => b.type), ['tasks', 'focus', 'pins', 'projects', 'pomos', 'next', 'worklog', 'timer']); eq(tidy(S), S);
 });
 
 test('version 8: Work opens with Tasks and Projects, and the old block lists simple tasks', () => {
-  const S = blank(), w = () => S.tabs.find(t => t.id === 'work').blocks, order = w().map(b => b.type); eq(order.slice(0, 3), ['tasks', 'focus', 'projects']);
+  const S = blank(), w = () => S.tabs.find(t => t.id === 'work').blocks, order = w().map(b => b.type); eq(order.slice(0, 3), ['tasks', 'focus', 'pins']);
   const old = structuredClone(S); old.v = 7; const t = old.tabs.find(x => x.id === 'work'); t.blocks = t.blocks.filter(b => b.type !== 'tasks'); t.blocks.find(b => b.type === 'projects').title = 'Projects'; old.items.push(todo({ id: 'a', project: '' }));
   const up = tidy(old), b = up.tabs.find(x => x.id === 'work').blocks; eq(b.map(x => x.type), order); const k = b.find(x => x.type === 'projects'); eq([k.title, k.today], ['Simple tasks', true]); eq(up.items.filter(x => x.kind === 'todo').length, 1); eq(tidy(structuredClone(up)).tabs, up.tabs);
 });
 
 test('version 9: Life gains Fun with PS5, once, and keeps everything else', () => {
-  const old = blank(), life = o => o.tabs.find(t => t.id === 'life'); old.v = 8; life(old).blocks = life(old).blocks.filter(b => b.title !== 'Fun'); old.items.push({ id: 'g', kind: 'rhythm', title: 'Guitar', per: 'any', n: 1, block: life(old).blocks[1].id, from: '' });
-  const S = tidy(old), names = life(S).blocks.map(b => b.title); eq(names, ['Fitness', 'Creativity', 'Fun', 'Chores', 'Admin', 'Tracker']); eq(S.items.map(i => [i.title, life(S).blocks.find(b => b.id === i.block).title]), [['Guitar', 'Creativity'], ['PS5', 'Fun']]); eq(tidy(structuredClone(S)), S);
+  const old = blank(), life = o => o.tabs.find(t => t.id === 'life'); old.v = 8; life(old).blocks = life(old).blocks.filter(b => b.title !== 'Fun'); old.items.push({ id: 'g', kind: 'rhythm', title: 'Guitar', per: 'any', n: 1, block: areas(old)[1].id, from: '' });
+  const S = tidy(old), names = life(S).blocks.map(b => b.title); eq(names, ['Top 3', 'Notes', 'Fitness', 'Creativity', 'Fun', 'Chores', 'Admin', 'Tracker']); eq(S.items.map(i => [i.title, life(S).blocks.find(b => b.id === i.block).title]), [['Guitar', 'Creativity'], ['PS5', 'Fun']]); eq(tidy(structuredClone(S)), S);
   const mine = structuredClone(S); mine.v = 8; const again = tidy(mine); eq(life(again).blocks.map(b => b.title), names); eq(again.items.length, 2);
+});
+
+test('version 10: Work and Life gain their pinned blocks once, and pins are kept', () => {
+  const old = blank(), T = (S, id) => S.tabs.find(t => t.id === id).blocks.map(b => b.type); old.v = 9; for (const t of old.tabs) t.blocks = t.blocks.filter(b => !['pins', 'latest'].includes(b.type));
+  old.items.push(todo({ id: 'a', project: '', pin: 5 }), { id: 'g', kind: 'rhythm', title: 'Guitar', per: 'any', n: 1, block: areas(old)[1].id, from: '', pin: 6 }, todo({ id: 'b', pin: 'x' }));
+  const S = tidy(old); eq(T(S, 'work').slice(0, 4), ['tasks', 'focus', 'pins', 'projects']); eq(T(S, 'life').slice(0, 3), ['pins', 'latest', 'area']); eq(S.items.map(i => i.pin), [5, 6, undefined]);
+  const again = structuredClone(S); again.v = 9; eq(tidy(again), S); eq(T(blank(), 'work'), T(S, 'work')); eq(T(blank(), 'life'), T(S, 'life'));
 });
