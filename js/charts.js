@@ -22,7 +22,7 @@ export function pebbles(p) {
   let y = 214;
   const out = stones.map(([w, h, c, dx], i) => {
     y -= h - 2; const x = 130 - w / 2 + dx, f = Math.max(0, Math.min(1, (p - i * 20) / 20)), rx = w / 2, ry = h * .54;
-    return html`<g transform="rotate(${[0, -2, 2, -3, 3][i]} 130 ${y + h / 2})"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" ry="${ry}" fill="#E4DFD7"/><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" ry="${ry}" style="fill:var(--c);${col(c)}" opacity="${f}"/><path d="M${x + w * .24} ${y + h * .27}q${w * .18} ${-h * .14} ${w * .36} ${-h * .04}" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".45"/></g>`;
+    return html`<g transform="rotate(${[0, -2, 2, -3, 3][i]} 130 ${y + h / 2})"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" ry="${ry}" style="fill:var(--stone)"/><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" ry="${ry}" style="fill:var(--c);${col(c)}" opacity="${f}"/><path d="M${x + w * .24} ${y + h * .27}q${w * .18} ${-h * .14} ${w * .36} ${-h * .04}" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".45"/></g>`;
   });
   return html`<svg viewBox="0 0 260 225" role="img" aria-label="${p}% of the day done"><ellipse cx="130" cy="214" rx="104" ry="6" fill="#5B4030" opacity=".1"/>${out}</svg>`;
 }
