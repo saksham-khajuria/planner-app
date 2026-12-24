@@ -2,7 +2,7 @@
 import { S } from '../db.js';
 import { html, $, A, F, BLOCKS, card, check, icon, ib, empty, commit, undoable, form, edit, show, close, values, fields, item, ui, col, fmt, time, md, cash, render, toast } from '../ui.js';
 import { bar, pebbles, weekHead } from '../charts.js';
-import { today, addDays, weekOf, monday, monthOf, addMonths, monthDays, pct, dayGroups, scoreOf, tabItems, blockItems, scheduleFor, eventsOn, onDay, doneOn, tally, markers, didDates, rhythmText, uid } from '../logic.js';
+import { today, addDays, weekOf, monday, monthOf, addMonths, monthDays, pct, dayGroups, scoreOf, tabItems, blockItems, scheduleFor, eventsOn, onDay, doneOn, tally, markers, didDates, rhythmText, couldRepeat, uid } from '../logic.js';
 import { newTodo } from './todo.js';
 import { eventRow, newEvent, newEventItem } from './general.js';
 
@@ -27,19 +27,26 @@ BLOCKS.week = { name: 'Week strip', desc: 'Move between days', render: () => htm
   <div class="wnav">${ib('l', 'Previous week', 'day', addDays(ui.sel, -7))}<button class="btn" data-a="day" data-x="${today()}" ${ui.sel === today() ? html`disabled` : ''}>Today</button>${ib('r', 'Next week', 'day', addDays(ui.sel, 7))}</div></div>` };
 
 /* what is due */
-const onToday = () => S.tabs.find(t => t.id === 'today').blocks.some(b => b.type === 'top3');
+const onToday = type => S.tabs.find(t => t.id === 'today').blocks.some(b => b.type === type);
 BLOCKS.due = { name: 'Due', desc: 'Tasks, to-dos and activities due on the day', render: b => {
   const seen = new Set(), l = S.tabs.flatMap(t => tabItems(S, t, ui.sel, today()).map(i => ({ ...i, color: t.color, tab: t.name }))).filter(i => !seen.has(i.key) && seen.add(i.key));
-  const list = onToday() ? l.filter(i => i.kind !== 'todo' || item(i.x).top !== ui.sel) : l; // the top 3 have their own card
+  // The top 3 and the daily checklist have their own cards.
+  const list = l.filter(i => (i.kind === 'todo' ? !onToday('top3') || item(i.x).top !== ui.sel : i.kind !== 'rhythm' || !onToday('didrow')));
   const step = S.next && ui.sel === today() && S.next.date < today() ? html`<div class="notice" style="margin-bottom:8px;padding:12px 16px"><span><b class="lab">Start here</b><br>${S.next.text}</span></div>` : '';
   const tick = i => (future() && i.kind !== 'todo' ? html`<span class="ck" style="opacity:.35"></span>` : check(i.on, i.a, i.x, i.title));
   return card(b, html`${step}${list.length ? html`<ul>${list.map(i => html`<li class="row ${i.on ? 'done' : ''}" style="${col(i.color)}">${tick(i)}<button class="t" data-a="${i.kind === 'todo' ? 'editTodo' : i.kind === 'rhythm' ? 'editRhythm' : i.a}" data-x="${i.x}" ${future() && ['counter', 'rating', 'tracker'].includes(i.kind) ? html`disabled` : ''}><span class="tx">${i.title}</span><small>${i.tab}${i.sub ? ' · ' + i.sub : ''}${i.due && i.due < ui.sel && !i.on ? ` · overdue, ${md(i.due)}` : i.done && i.done !== i.due && i.due === ui.sel ? ` · done ${md(i.done)}` : ''}</small>${i.note ? html`<small class="note">${i.note}</small>` : ''}</button></li>`)}</ul>` : empty(l.length ? 'Nothing else due.' : NONE)}`, list.length ? html`<span class="mut sm num">${list.filter(i => i.on).length} of ${list.length}</span>` : '');
 } };
 
-/* one tap to record any activity on the selected day, due or not */
-BLOCKS.didrow = { name: 'I did this', desc: 'One tap to record any activity', render: b => {
-  const l = rhythms();
-  return card(b, future() ? empty('You can record activities once the day arrives.') : l.length ? html`<div class="chips">${l.map(r => { const on = didDates(S, r.id).includes(ui.sel); return html`<button class="chip" data-a="did" data-x="${r.id}" aria-pressed="${on}">${on ? icon('check') : ''}${r.title}</button>`; })}</div>` : html`${empty('No activities yet. Add gym, running or guitar in Life.')}<button class="btn" data-a="tab" data-x="life">Open Life →</button>`);
+/* every activity, grouped by area, with its own tick for the selected day */
+A.keepOnce = () => { S.settings.asked = true; commit(); };
+BLOCKS.didrow = { name: 'Daily checklist', desc: 'Every activity, ticked separately for each day', render: b => {
+  const groups = S.tabs.flatMap(t => t.blocks.map(k => ({ t, k, l: rhythms().filter(r => r.block === k.id) }))).filter(g => g.l.length), n = groups.flatMap(g => g.l).filter(r => didDates(S, r.id).includes(ui.sel)).length;
+  const maybe = S.settings.asked ? [] : couldRepeat(S);
+  const row = r => { const dates = didDates(S, r.id), on = dates.includes(ui.sel), e = on && S.entries.find(x => x.kind === 'did' && x.itemId === r.id && x.date === ui.sel), t = tally(r, dates, monday(ui.sel));
+    return html`<li class="row ${on ? 'done' : ''}">${future() ? html`<span class="ck" style="opacity:.35"></span>` : check(on, 'did', r.id, r.title)}<button class="t" data-a="${e ? 'didNote' : 'editRhythm'}" data-x="${e ? e.id : r.id}"><span class="tx">${r.title}</span>${e && (e.note || e.mins) ? html`<small class="note">${[e.note, e.mins ? `${e.mins} min` : ''].filter(Boolean).join(' · ')}</small>` : ''}</button><span class="mut sm num">${t.n}/${t.of} ${t.span || 'this week'}</span></li>`; };
+  return card(b, html`${groups.map(({ t, k, l }) => html`<div style="${col(t.color)}"><h3>${k.title}</h3><ul>${l.map(row)}</ul></div>`)}${groups.length || maybe.length ? '' : empty('Add what you do often, like gym or basketball. It will be here to tick on every date.')}
+    ${maybe.length ? html`<div class="ask"><div class="r"><p class="sm">These are one-time to-dos. Tap any you want on every day's list.</p>${ib('x', 'Keep them as one-time to-dos', 'keepOnce')}</div><div class="chips">${maybe.map(x => html`<button class="chip" data-a="daily" data-x="${x.id}">${icon('plus')}${x.title}</button>`)}</div></div>` : ''}
+    <div class="add"><button class="btn" data-a="newRhythm">${icon('plus')}Activity</button></div>`, groups.length ? html`<span class="mut sm num">${n} done</span>` : '');
 } };
 
 /* cards: Work, each Life area, then any tab that shows on Today */

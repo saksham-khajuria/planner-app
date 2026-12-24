@@ -47,6 +47,15 @@ export function dueOn(r, dates, date, now) {
 export const rhythmText = r => r.per === 'days' ? (r.n === 1 ? 'every day' : `every ${r.n} days`)
   : `${r.n === 1 ? 'once' : r.n === 2 ? 'twice' : r.n + ' times'} a ${r.per}`;
 
+// Undated one-time to-dos in an area, such as "Gym", that may really be meant to repeat.
+export const couldRepeat = S => { const areas = new Set(S.tabs.flatMap(t => t.blocks).filter(b => b.type === 'area').map(b => b.id)); return S.items.filter(x => x.kind === 'todo' && x.project === undefined && !x.due && !x.note && areas.has(x.block)); };
+// Turn a one-time to-do into a daily activity with its own tick on every date. The day it was finished stays recorded.
+export function makeDaily(S, id, now) {
+  const i = S.items.findIndex(x => x.id === id), x = S.items[i];
+  S.items[i] = { id: x.id, kind: 'rhythm', title: x.title, block: x.block, per: 'days', n: 1, from: x.done && x.done < now ? x.done : now };
+  if (x.done) S.entries.push({ id: uid(), kind: 'did', itemId: x.id, date: x.done, note: x.note || '', mins: 0 });
+}
+
 /* ---------- to-dos ---------- */
 export const PRI = ['', 'low', 'medium', 'high'];
 export const byTodo = (a, b) => (!!a.done - !!b.done) || (a.due || '9').localeCompare(b.due || '9') || (b.pri || 0) - (a.pri || 0);

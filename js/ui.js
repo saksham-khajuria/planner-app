@@ -3,11 +3,12 @@ import { S, save, replace } from './db.js';
 import { COLORS } from './state.js';
 import { toDate, today, uid, scoredSince } from './logic.js';
 
-/* html`...` escapes every value unless it is itself html`...`, so typed or imported text can never become markup. */
+/* html`...` escapes every value unless it is itself html`...`, so typed or imported text can never become markup.
+   A plain false is left out, except as a whole attribute value: aria-checked="false". */
 class Safe { constructor(s) { this.s = s; } toString() { return this.s; } }
 const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const put = v => (v instanceof Safe ? v.s : Array.isArray(v) ? v.map(put).join('') : v === null || v === undefined || v === false ? '' : esc(v));
-export const html = (p, ...v) => new Safe(p.reduce((a, s, i) => a + s + (i < v.length ? put(v[i]) : ''), ''));
+export const html = (p, ...v) => new Safe(p.reduce((a, s, i) => a + s + (i < v.length ? (v[i] === false && s.endsWith('="') ? 'false' : put(v[i])) : ''), ''));
 export const $ = s => document.querySelector(s);
 
 const PATHS = {

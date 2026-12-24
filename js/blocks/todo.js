@@ -8,14 +8,14 @@ export const actDay = () => (ui.sel > today() ? today() : ui.sel); // ticks on a
 export const dueText = d => (!d ? '' : d === today() ? 'Today' : md(d));
 
 export const todoRow = (x, star = false) => html`<li class="row ${x.done ? 'done' : ''}">${check(x.done, 'todo', x.id, x.title)}
-  <button class="t" data-a="editTodo" data-x="${x.id}"><span class="tx">${x.title}</span>${x.due || star ? html`<small>${x.due ? (!x.done && x.due < today() ? 'Overdue, ' : '') + dueText(x.due) : 'Someday'}</small>` : ''}${x.note ? html`<small class="note">${x.note}</small>` : ''}</button>
+  <button class="t" data-a="editTodo" data-x="${x.id}"><span class="tx">${x.title}</span>${x.due || star ? html`<small>${x.due ? (!x.done && x.due < today() ? 'Overdue, ' : '') + dueText(x.due) : 'Someday'}</small>` : ''}${x.done && x.done !== ui.sel ? html`<small>Done ${md(x.done)}</small>` : ''}${x.note ? html`<small class="note">${x.note}</small>` : ''}</button>
   ${x.pri ? html`<span class="tag" style="${col(PCOL[x.pri])}"><i class="dot"></i>${PRI[x.pri]}</span>` : ''}
   ${star && !x.done ? html`<button class="ib star" data-a="star" data-x="${x.id}" aria-pressed="${x.top === ui.sel}" aria-label="Top 3: ${x.title}">${icon('star')}</button>` : ''}</li>`;
 
 // Open items, then finished ones behind a button so lists stay short.
 export function todoList(list, key, star) {
   const open = list.filter(x => !x.done).sort(byTodo), done = list.filter(x => x.done).sort((a, b) => b.done.localeCompare(a.done));
-  const recent = done.filter(x => x.done === today()), old = done.filter(x => x.done !== today()), shown = ui['open' + key];
+  const recent = done.filter(x => x.done === ui.sel), old = done.filter(x => x.done !== ui.sel), shown = ui['open' + key];
   return html`<ul>${[...open, ...recent, ...(shown ? old : [])].map(x => todoRow(x, star))}</ul>${old.length ? html`<button class="btn" data-a="showDone" data-x="${key}">${shown ? 'Hide' : 'Show'} ${old.length} finished</button>` : ''}`;
 }
 A.showDone = k => { ui['open' + k] = !ui['open' + k]; render(); };
@@ -37,7 +37,7 @@ A.editTodo = id => {
     const old = x.due; x.title = v.title; x.due = v.due; x.note = v.note; x.pri = +v.pri;
     if (v.home[0] === 'p') { x.project = v.home.slice(2); x.block = ''; } else { delete x.project; x.block = v.home.slice(2); }
     commit(old, x.due);
-  }, { del: () => undoable('To-do deleted', () => { S.items = S.items.filter(i => i !== x); }, [x.due, x.done]) });
+  }, { extra: S.tabs.some(t => t.blocks.some(b => b.type === 'area' && b.id === x.block)) && x.project === undefined ? html`<button type="button" class="btn" style="margin-top:12px" data-a="daily" data-x="${id}">Repeat every day</button>` : '', del: () => undoable('To-do deleted', () => { S.items = S.items.filter(i => i !== x); }, [x.due, x.done]) });
 };
 export const newTodo = o => add({ kind: 'todo', block: '', due: '', pri: 0, done: '', note: '', top: '', topAt: 0, ...o });
 F.todo = (v, id) => { if (v.title) { newTodo({ title: v.title, block: id }); commit(); return true; } };

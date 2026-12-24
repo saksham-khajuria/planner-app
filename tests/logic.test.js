@@ -124,8 +124,22 @@ test('version 1 data upgrades without losing anything', () => {
   old.tabs[0].blocks = T(['summary', 'week', 'cards', 'due', 'schedule', 'coming', 'notes']); old.tabs[3].blocks = old.tabs[3].blocks.slice(1);
   old.entries = [{ id: 'd', kind: 'did', date: '2026-12-28', ref: 'gym', note: 'legs', mins: 45 }];
   old.items = [{ id: 'gym', kind: 'rhythm', title: 'Gym', per: 'week', n: 3, block: old.tabs[3].blocks[0].id, from: '2026-12-24' }];
-  const S = tidy(old); eq(S.v, 2); eq(S.entries[0].itemId, 'gym'); eq(L.didDates(S, 'gym'), ['2026-12-28']);
-  eq(S.tabs[0].blocks.map(b => b.type), ['summary', 'week', 'top3', 'schedule', 'due', 'didrow', 'cards', 'donelist', 'coming', 'grid', 'notes']);
+  const S = tidy(old); eq(S.v, 3); eq(S.entries[0].itemId, 'gym'); eq(L.didDates(S, 'gym'), ['2026-12-28']);
+  eq(S.tabs[0].blocks.map(b => b.type), ['summary', 'week', 'didrow', 'top3', 'schedule', 'due', 'cards', 'donelist', 'coming', 'grid', 'notes']);
   eq([S.tabs[0].blocks[1].id, S.tabs[3].blocks[0].type, S.tabs[3].blocks.length], ['week1', 'grid', 5]); eq(tidy(S), S);
   old.tabs[0].blocks = T(['notes', 'due', 'summary']); eq(tidy(old).tabs[0].blocks.slice(0, 3).map(b => b.type), ['notes', 'due', 'summary']);
+});
+test('version 2 days gain the checklist near the top, unless the order was customised', () => {
+  const old = JSON.parse(JSON.stringify(blank())), T = types => types.map(type => ({ id: type + '1', type, title: type === 'didrow' ? 'I did this' : 'x', today: false })); old.v = 2;
+  const was = ['summary', 'week', 'top3', 'schedule', 'due', 'didrow', 'cards', 'donelist', 'coming', 'grid', 'notes'];
+  old.tabs[0].blocks = T(was); let b = tidy(old).tabs[0].blocks; eq(b.slice(0, 4).map(x => x.type), ['summary', 'week', 'didrow', 'top3']); eq(b[2].title, 'Daily checklist'); eq(b.length, 11);
+  old.tabs[0].blocks = T(was.toReversed()); eq(tidy(old).tabs[0].blocks.map(x => x.type), was.toReversed());
+});
+test('a one-time to-do becomes a daily activity with a separate tick per date', () => {
+  const S = blank(), a = S.tabs[3].blocks[1].id;
+  S.items.push({ ...todo({ id: 'g', title: 'Gym', done: '2026-12-23' }), block: a, due: '' }, { ...todo({ id: 'p', title: 'Passport' }), block: a, due: '2026-12-30' });
+  eq(L.couldRepeat(S).map(x => x.id), ['g']); L.makeDaily(S, 'g', '2026-12-24');
+  eq(L.didDates(S, 'g'), ['2026-12-23']); eq(L.couldRepeat(S), []); eq(tidy(S), S);
+  did(S, 'g', '2026-12-15'); S.entries = S.entries.filter(e => e.date !== '2026-12-15'); eq(L.didDates(S, 'g'), ['2026-12-23']);
+  for (const d of ['2026-12-24', '2026-12-25']) eq(L.dueOn(S.items[0], L.didDates(S, 'g'), d, '2026-12-25'), true);
 });

@@ -1,7 +1,7 @@
 // The shape of the saved data, the starting tabs, and the check applied to every load and import.
 import { uid, today, isDate, isMonth, isTime, cents, CATS } from './logic.js';
 
-export const VERSION = 2; // 2: activity records name their item as itemId; day view and tracker blocks
+export const VERSION = 3; // 2: activity records name their item as itemId; day view and tracker blocks. 3: daily checklist near the top of the day
 export const COLORS = { amber: '#D98E4A', sage: '#8DA585', rose: '#D9A0A6', coral: '#E58872', peach: '#F0B893', plum: '#A58AA8', slate: '#8A9FB0', sand: '#C9B58E' };
 export const ICONS = ['sun', 'case', 'cal', 'heart', 'coin', 'list', 'star', 'drop', 'book', 'leaf', 'target', 'music'];
 export const GENERAL = ['todo', 'rhythm', 'area', 'tracker', 'counter', 'rating', 'goal', 'events', 'notes'];
@@ -10,9 +10,10 @@ export const CAN_TODAY = ['todo', 'rhythm', 'area', 'tracker', 'counter', 'ratin
 
 export const block = (type, title, extra = {}) => ({ id: uid(), type, title, today: false, ...(type === 'counter' ? { goal: 8 } : {}), ...extra });
 
-const DAY = ['summary', 'week', 'top3', 'schedule', 'due', 'didrow', 'cards', 'donelist', 'coming', 'grid', 'notes'];
+const DAY = ['summary', 'week', 'didrow', 'top3', 'schedule', 'due', 'cards', 'donelist', 'coming', 'grid', 'notes'];
+const DAY_V2 = ['summary', 'week', 'top3', 'schedule', 'due', 'didrow', 'cards', 'donelist', 'coming', 'grid', 'notes'];
 const DAY_V1 = ['summary', 'week', 'cards', 'due', 'schedule', 'coming', 'notes'];
-const NEW = { top3: 'Top 3', didrow: 'I did this', donelist: 'Done this day', grid: 'Tracker' };
+const NEW = { top3: 'Top 3', didrow: 'Daily checklist', donelist: 'Done this day', grid: 'Tracker' };
 // Version 1 tabs gain the new blocks. The order changes only if it was never customised.
 function upgrade(tabs) {
   const day = tabs.find(t => t.id === 'today'), life = tabs.find(t => t.id === 'life');
@@ -24,11 +25,17 @@ function upgrade(tabs) {
   }
   if (life && !life.blocks.some(b => b.type === 'grid')) life.blocks.unshift(block('grid', NEW.grid));
 }
+// Version 2 kept the activities far down the page as "I did this". A customised order is left alone.
+function upgrade3(tabs) {
+  const day = tabs.find(t => t.id === 'today'); if (!day) return;
+  if (day.blocks.map(b => b.type).join() === DAY_V2.join()) day.blocks.sort((a, b) => DAY.indexOf(a.type) - DAY.indexOf(b.type));
+  for (const b of day.blocks) if (b.type === 'didrow' && b.title === 'I did this') b.title = NEW.didrow;
+}
 
 export function starter() {
   const on = { today: true }, B = block;
   return [
-    { id: 'today', name: 'Today', icon: 'sun', color: 'coral', builtin: true, blocks: [B('summary', 'Day summary'), B('week', 'Week'), B('top3', NEW.top3), B('schedule', 'Schedule'), B('due', 'Due'), B('didrow', NEW.didrow), B('cards', 'Areas'), B('donelist', NEW.donelist), B('coming', 'Coming up'), B('grid', NEW.grid), B('notes', 'Notes')] },
+    { id: 'today', name: 'Today', icon: 'sun', color: 'coral', builtin: true, blocks: [B('summary', 'Day summary'), B('week', 'Week'), B('didrow', NEW.didrow), B('top3', NEW.top3), B('schedule', 'Schedule'), B('due', 'Due'), B('cards', 'Areas'), B('donelist', NEW.donelist), B('coming', 'Coming up'), B('grid', NEW.grid), B('notes', 'Notes')] },
     { id: 'work', name: 'Work', icon: 'case', color: 'amber', builtin: true, blocks: [B('next', 'Next step'), B('top3', 'Top 3', on), B('timer', 'Focus timer'), B('projects', 'Projects', on)] },
     { id: 'calendar', name: 'Calendar', icon: 'cal', color: 'peach', builtin: true, blocks: [B('calendar', 'Calendar'), B('monthlist', 'This month')] },
     { id: 'life', name: 'Life', icon: 'heart', color: 'sage', builtin: true, blocks: [B('grid', NEW.grid), B('area', 'Fitness', { ...on, chart: true }), B('area', 'Creativity', on), B('area', 'Chores', on), B('area', 'Admin', on)] },
@@ -38,7 +45,7 @@ export function starter() {
 export function blank() {
   const now = today();
   return { v: VERSION, rev: 0, started: now, tabs: starter(), items: [], entries: [], days: {}, template: [], next: null, money: { months: {} },
-    timer: { st: 'idle', mins: 25, left: 1500, end: 0 }, settings: { currency: 'USD', lastBackup: '' }, manual: null, undo: null };
+    timer: { st: 'idle', mins: 25, left: 1500, end: 0 }, settings: { currency: 'USD', lastBackup: '', asked: false }, manual: null, undo: null };
 }
 
 export const TEMPLATES = {
@@ -91,6 +98,7 @@ export function tidy(raw) {
     })),
   }));
   if (!(raw.v >= 2)) upgrade(tabs);
+  if (!(raw.v >= 3)) upgrade3(tabs);
   for (const t of starter()) if (!tabs.some(x => x.id === t.id)) tabs.push(t);
   const clean = (list, kinds, base) => arr(list).flatMap(x => {
     const rest = Object.hasOwn(kinds, x.kind) ? kinds[x.kind](x) : null;
@@ -109,7 +117,7 @@ export function tidy(raw) {
   for (const [k, v] of Object.entries(obj(obj(raw.money).months))) if (isMonth(k)) S.money.months[k] = { income: cents(num(v?.income, 0, 1e9, 0)), budget: cents(num(v?.budget, 0, 1e9, 0)) };
   const t = obj(raw.timer), mins = int(t.mins, 1, 600, 25);
   S.timer = { st: ['idle', 'run', 'pause', 'done'].includes(t.st) ? t.st : 'idle', mins, left: num(t.left, 0, mins * 60, mins * 60), end: num(t.end, 0, 1e15, 0) };
-  S.settings = { currency: /^[A-Z]{3}$/.test(raw.settings?.currency) ? raw.settings.currency : 'USD', lastBackup: date(raw.settings?.lastBackup) };
+  S.settings = { currency: /^[A-Z]{3}$/.test(raw.settings?.currency) ? raw.settings.currency : 'USD', lastBackup: date(raw.settings?.lastBackup), asked: raw.settings?.asked === true };
   if (raw.manual && typeof raw.manual.text === 'string') S.manual = { text: str(raw.manual.text, 200000), date: date(raw.manual.date) || today() };
   S.started = date(raw.started) || S.started;
   S.rev = int(raw.rev, 0, 1e12, 0);
