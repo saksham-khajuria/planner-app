@@ -1,6 +1,6 @@
 // Draws any tab from its saved list of blocks, and holds the + and Edit tab screens.
 import { S } from './db.js';
-import { html, A, F, BLOCKS, PAGES, ui, ib, icon, col, show, close, ask, form, fields, commit, undoable, render, fmt, short, plural, values, $ } from './ui.js';
+import { html, A, F, BLOCKS, PAGES, ui, ib, icon, col, show, close, ask, form, fields, commit, undoable, render, fmt, short, plural, values, wide, $ } from './ui.js';
 import { TEMPLATES, ICONS, COLORS, GENERAL, SPECIAL, CAN_TODAY, block } from './state.js';
 import { today, addDays, uid } from './logic.js';
 
@@ -30,6 +30,9 @@ function heading(t) {
 }
 const tint = id => S.tabs.find(t => t.id === id).color; // a block keeps its home tab's colour on Today
 const TILES = ['area', 'grid', 'anytime'];
+// The laptop layout puts these on the right, beside what you are doing. Calendar and Money use the full width.
+const SIDE = { today: ['didrow', 'donelist', 'coming', 'anytime', 'grid', 'notes'], work: ['pins', 'pomos', 'worklog', 'timer', 'anytime', 'next'], life: ['latest', 'notes', 'anytime', 'goal', 'events'] };
+const aside = (t, b, i) => (t.id === 'calendar' || t.id === 'money' ? false : SIDE[t.id] ? SIDE[t.id].includes(b.type) : i % 2 === 1);
 export function tabView() {
   const page = pageView(); if (page) return page;
   const t = current(), list = [...t.blocks];
@@ -37,9 +40,9 @@ export function tabView() {
   if (t.id === 'today' && ui.sel < today()) { const i = list.findIndex(b => b.type === 'donelist'), w = list.findIndex(b => b.type === 'week'); if (i > w + 1) list.splice(w + 1, 0, ...list.splice(i, 1)); }
   const draw = b => html`<div style="display:contents;${col({ top3: tint('work'), pomos: tint('work'), cards: tint('work'), grid: tint('life') }[b.type] || t.color)}">${BLOCKS[b.type].render(b, t)}</div>`;
   // Neighbouring tiles share rows.
-  const out = []; let run = null;
-  for (const b of list) { if (TILES.includes(b.type)) { if (!run) out.push(run = []); run.push(draw(b)); } else { run = null; out.push(draw(b)); } }
-  return html`${heading(t)}${out.map(x => (Array.isArray(x) ? html`<div class="tiles">${x}</div>` : x))}
+  const rows = l => { const out = []; let run = null; for (const b of l) { if (TILES.includes(b.type)) { if (!run) out.push(run = []); run.push(draw(b)); } else { run = null; out.push(draw(b)); } } return out.map(x => (Array.isArray(x) ? html`<div class="tiles">${x}</div>` : x)); };
+  const right = wide() ? list.filter((b, i) => aside(t, b, i)) : [], left = list.filter(b => !right.includes(b));
+  return html`${heading(t)}${right.length && left.length ? html`<div class="cols"><div class="colm">${rows(left)}</div><div class="colm">${rows(right)}</div></div>` : rows(list)}
     ${t.blocks.length ? '' : html`<section class="card"><p class="mut">Nothing here yet. Tap + Add a block to start.</p></section>`}
     <button class="btn" style="justify-self:center" data-a="${t.id === 'today' ? 'editTab' : 'addBlock'}" data-x="${t.id}">${icon(t.id === 'today' ? 'edit' : 'plus')}${t.id === 'today' ? 'Edit this tab' : 'Add a block'}</button>`;
 }

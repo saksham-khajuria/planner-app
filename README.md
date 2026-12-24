@@ -1,12 +1,12 @@
 # Planner
 
-A personal planner for the iPhone Home Screen. Plain HTML, CSS and JavaScript: no framework, no build step, no account, no server.
+A personal planner for the iPhone Home Screen and the laptop. Plain HTML, CSS and JavaScript: no framework and no build step.
 
-Everything you enter stays in your browser's storage on your device. The app makes no requests except to load its own files, and it works offline.
+Everything you enter is saved on your device first, so it works offline. If you sign in, it also syncs through a private Supabase project, and that is the only other address the page may contact.
 
 ## Use it
 
-Open https://saksham-khajuria.github.io/planner-app/ in Safari, then Share → Add to Home Screen. Always open it from the icon: Safari and the Home Screen app keep separate data. Export a backup regularly from the menu.
+Open https://saksham-khajuria.github.io/planner-app/ in Safari, then Share → Add to Home Screen. Always open it from the icon: Safari and the Home Screen app keep separate data. Sign in under menu → Sync to use the same planner on a laptop. On a wide window it has a sidebar and two columns; Phone view switches that off. Export a backup now and then from the menu: a deletion syncs too.
 
 ## Work on it
 
@@ -24,6 +24,8 @@ npm run stamp                 # run before every push: updates the offline file 
 - Weeks run Sunday to Saturday. An activity with no target is never due and only adds to a day.
 - Tiles open pages: register one in `PAGES` and link to it with `tile('kind|id', ...)`.
 - `js/climb.js` draws Today's hill: the day score is how far up the boulder is. `nextUp` in `js/logic.js` picks the one thing shown under Right now.
+- Sync: `js/merge.js` joins two copies by comparing both with the last one they shared, `js/sync.js` talks to the server, and `js/cloud.js` is the screen. The shared copy is always saved together with the planner. `tools/supabase.sql` sets up the table.
+- `js/config.js` holds the project address and publishable key, which are public by design. `npm run stamp` copies the address into the page's security policy. Never commit a secret key.
 - To add a block type: register it in `BLOCKS`, and list it in `js/state.js`.
 
 Never commit a backup file or real entries.

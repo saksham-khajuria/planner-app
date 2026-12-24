@@ -5,6 +5,7 @@ import { runLog, instructions } from './logger.js';
 import { today, diff, revert, daysBetween } from './logic.js';
 import { tidy } from './state.js';
 import { RELEASE } from './version.js';
+import { canSync, synced, syncText } from './cloud.js';
 
 /* logger */
 const results = r => html`<ul class="res">${r.map(x => html`<li><span class="${x.ok ? '' : 'bad'}" aria-label="${x.ok ? 'OK' : 'Problem'}">${x.ok ? '✓' : '!'}</span><span class="${x.ok ? '' : 'bad'}">${x.msg}${x.ok ? '' : html`<small>${x.line}</small>`}</span></li>`)}</ul>`;
@@ -38,15 +39,16 @@ A.theme = () => {
   const go = () => { plannerTheme.set(!plannerTheme.dark); $('#dlg [data-a=theme]')?.setAttribute('aria-checked', plannerTheme.dark); };
   if (document.startViewTransition && !matchMedia('(prefers-reduced-motion:reduce)').matches) document.startViewTransition(go); else go(); // a soft fade between the two
 };
-A.menu = () => show('Menu', html`<button class="opt swt" role="switch" data-a="theme" aria-checked="${plannerTheme.dark}"><span>Dark mode<small>Easier on the eyes at night</small></span><span class="knob" aria-hidden="true"></span></button>${[['manual', 'Manual', S.manual ? 'Your work manual' : 'Not imported yet'], ['backup', 'Backup', S.settings.lastBackup ? `Last export ${md(S.settings.lastBackup)}` : 'Never exported'], ['newTab', 'New tab', 'Add your own tab to the bar'], ['settings', 'Settings', `Currency: ${S.settings.currency}`], ['update', ui.update ? 'Install the update' : 'Check for updates', `This version: ${RELEASE}`]].map(([a, t, d]) => html`<button class="opt" data-a="${a}">${t}<small>${d}</small></button>`)}`);
+A.menu = () => show('Menu', html`<button class="opt swt" role="switch" data-a="theme" aria-checked="${plannerTheme.dark}"><span>Dark mode<small>Easier on the eyes at night</small></span><span class="knob" aria-hidden="true"></span></button>${plannerView.room ? html`<button class="opt swt" role="switch" data-a="view" aria-checked="${plannerView.wide}"><span>Laptop view<small>Sidebar and two columns</small></span><span class="knob" aria-hidden="true"></span></button>` : ''}${canSync ? html`<button class="opt" data-a="sync">Sync<small data-sync>${syncText()}</small></button>` : ''}${[['manual', 'Manual', S.manual ? 'Your work manual' : 'Not imported yet'], ['backup', 'Backup', S.settings.lastBackup ? `Last export ${md(S.settings.lastBackup)}` : 'Never exported'], ['newTab', 'New tab', 'Add your own tab to the bar'], ['settings', 'Settings', `Currency: ${S.settings.currency}`], ['update', ui.update ? 'Install the update' : 'Check for updates', `This version: ${RELEASE}`], ...(plannerView.wide ? [['keys', 'Keyboard shortcuts', 'N, T, L, 1 to 9 and the arrows']] : [])].map(([a, t, d]) => html`<button class="opt" data-a="${a}">${t}<small>${d}</small></button>`)}`);
+A.keys = () => show('Keyboard shortcuts', html`<ul class="keys">${[['N', 'Add something new'], ['L', 'Open the logger'], ['T', 'Go to today'], ['← →', 'Day before, day after'], ['1 – 9', 'Open a tab'], ['Esc', 'Go back, or close']].map(([k, t]) => html`<li class="row"><kbd>${k}</kbd><span class="t">${t}</span></li>`)}</ul>`);
 A.settings = () => { show('Settings', html`<form data-f="settings" data-c="settings">${fields([{ name: 'currency', label: 'Currency', type: 'select', value: S.settings.currency, options: [['USD', 'US dollar ($)'], ['INR', 'Indian rupee (₹)'], ['EUR', 'Euro (€)'], ['GBP', 'British pound (£)'], ['CAD', 'Canadian dollar (CA$)']] }])}<p class="mut sm" style="margin-top:10px">This changes the symbol only. Amounts are not converted.</p><div class="fa"><button class="btn p">Done</button></div></form>`); };
 F.settings = close;
 export const saveSettings = el => { S.settings.currency = el.value; commit(); };
 
 /* backup */
-export const backupDue = () => { const last = S.settings.lastBackup || S.started; return S.items.length + S.entries.length > 0 && daysBetween(last, today()) >= 7 && ui.snooze !== today(); };
+export const backupDue = () => { const last = S.settings.lastBackup || S.started; return S.items.length + S.entries.length > 0 && daysBetween(last, today()) >= (synced() ? 30 : 7) && ui.snooze !== today(); };
 A.snooze = () => { ui.snooze = today(); render(); };
-A.backup = () => show('Backup', html`<p>Your planner exists only on this phone. Export it weekly and save the file somewhere private: it is not encrypted, and it includes your money entries and manual.</p><p class="mut sm" style="margin-top:8px">${S.settings.lastBackup ? `Last export: ${md(S.settings.lastBackup)}` : 'Never exported'} · ${plural(S.items.length + S.entries.length, 'saved item')}</p><div class="fa"><button class="btn" data-a="pickFile" data-x="backup">Import</button><button class="btn p" data-a="export">Export</button></div>`);
+A.backup = () => show('Backup', html`<p>${synced() ? 'Your planner is on this device and in the cloud. A deletion syncs too, so export a copy now and then and save it somewhere private:' : 'Your planner exists only on this device. Export it weekly and save the file somewhere private:'} it is not encrypted, and it includes your money entries and manual.</p><p class="mut sm" style="margin-top:8px">${S.settings.lastBackup ? `Last export: ${md(S.settings.lastBackup)}` : 'Never exported'} · ${plural(S.items.length + S.entries.length, 'saved item')}</p><div class="fa"><button class="btn" data-a="pickFile" data-x="backup">Import</button><button class="btn p" data-a="export">Export</button></div>`);
 A.export = async () => {
   const name = `planner-backup-${today()}.json`, file = new File([exportText()], name, { type: 'application/json' });
   try {
@@ -62,8 +64,8 @@ A.pickFile = kind => {
 };
 function importBackup(text) {
   let n; try { n = tidy(JSON.parse(text)); } catch (e) { return toast(e instanceof SyntaxError ? 'That file is not a Planner backup.' : e.message); }
-  ask('Import this backup?', `It has ${plural(n.tabs.length, 'tab')}, ${plural(n.items.length, 'item')} and ${plural(n.entries.length, 'log entry').replace('entrys', 'entries')}${n.manual ? ', plus your manual' : ''}. It replaces everything in the app now.`, 'Replace', async () => {
-    try { await keepCopy(); } catch { return toast('Import stopped: the phone could not save a safety copy.'); }
+  ask('Import this backup?', `It has ${plural(n.tabs.length, 'tab')}, ${plural(n.items.length, 'item')} and ${plural(n.entries.length, 'log entry').replace('entrys', 'entries')}${n.manual ? ', plus your manual' : ''}. It replaces everything in the app now${synced() ? ', on all your devices' : ''}.`, 'Replace', async () => {
+    try { await keepCopy(); } catch { return toast('Import stopped: this device could not save a safety copy.'); }
     n.rev = S.rev; replace(n); ui.tab = 'today'; ui.pages = []; ui.sel = today(); commit(); toast('Backup imported');
   });
 }
@@ -81,5 +83,5 @@ export function markdown(text) {
   }
   return html`<div class="md">${out}</div>`;
 }
-A.manual = () => show('Manual', S.manual ? html`${markdown(S.manual.text)}<div class="fa"><button class="btn" data-a="pickFile" data-x="manual">Replace file</button></div>` : html`<p>Import your manual as a text or Markdown file. It stays on this phone and in your backups.</p><div class="fa"><button class="btn p" data-a="pickFile" data-x="manual">Choose file</button></div>`);
+A.manual = () => show('Manual', S.manual ? html`${markdown(S.manual.text)}<div class="fa"><button class="btn" data-a="pickFile" data-x="manual">Replace file</button></div>` : html`<p>Import your manual as a text or Markdown file. It is kept with the rest of your planner.</p><div class="fa"><button class="btn p" data-a="pickFile" data-x="manual">Choose file</button></div>`);
 function importManual(text) { if (!text.trim() || text.includes('\u0000')) return toast('Choose a text or Markdown file, not a PDF.'); S.manual = { text: text.slice(0, 200000), date: today() }; commit(); A.manual(); }

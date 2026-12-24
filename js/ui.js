@@ -2,6 +2,7 @@
 import { S, save, replace } from './db.js';
 import { COLORS } from './state.js';
 import { toDate, today, uid, scoredSince } from './logic.js';
+import { merge } from './merge.js';
 
 /* html`...` escapes every value unless it is itself html`...`, so typed or imported text can never become markup.
    A plain false is left out, except as a whole attribute value: aria-checked="false". */
@@ -17,7 +18,7 @@ const PATHS = {
   coin: 'M12 4a8 8 0 100 16 8 8 0 000-16zM14.500 9.500c-1-1.300-5-1.300-5 .6s5 1.700 5 3.700-4 2-5 .6M12 7v10', list: 'M9 7h11M9 12h11M9 17h11M4.500 7h.01M4.500 12h.01M4.500 17h.01',
   star: 'M12 4l2.500 5.200 5.500.7-4 3.900 1 5.600-5-2.800-5 2.800 1-5.600-4-3.900 5.500-.7z', drop: 'M12 4c4 5 6 7.500 6 10.500a6 6 0 01-12 0C6 11.500 8 9 12 4z', book: 'M5 5h6a1 1 0 011 1v14a1 1 0 00-1-1H5zM19 5h-6a1 1 0 00-1 1v14a1 1 0 011-1h6z',
   leaf: 'M5 19C5 10 10 5 19 5c0 9-5 14-14 14zM5 19l7-7', target: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 9a3 3 0 100 6 3 3 0 000-6z', music: 'M9 18V6l10-2v12M9 18a2.500 2.500 0 11-5 0 2.500 2.500 0 015 0zM19 16a2.500 2.500 0 11-5 0 2.500 2.500 0 015 0z',
-  plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', l: 'M15 6l-6 6 6 6', r: 'M9 6l6 6-6 6', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', x: 'M6 6l12 12M18 6L6 18', edit: 'M5 19l1-4L16 5l3 3L9 18z', check: 'M5 12.500l4.500 4.500L19 7.500', menu: 'M4 7h16M4 12h16M4 17h16', pen: 'M4 20h16M6 15l9-9 3 3-9 9H6z',
+  plus: 'M12 5v14M5 12h14', cloud: 'M7 18a4 4 0 01-.5-8A6 6 0 0118 10.500a3.800 3.800 0 01-.5 7.500z', phone: 'M8 3h8a1 1 0 011 1v16a1 1 0 01-1 1H8a1 1 0 01-1-1V4a1 1 0 011-1zM11 18h2', screen: 'M3 5h18v12H3zM9 21h6M12 17v4', minus: 'M5 12h14', l: 'M15 6l-6 6 6 6', r: 'M9 6l6 6-6 6', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', x: 'M6 6l12 12M18 6L6 18', edit: 'M5 19l1-4L16 5l3 3L9 18z', check: 'M5 12.500l4.500 4.500L19 7.500', menu: 'M4 7h16M4 12h16M4 17h16', pen: 'M4 20h16M6 15l9-9 3 3-9 9H6z',
   play: 'M8 5.500v13l10.500-6.500z', swap: 'M4 9h14l-4-4M20 15H6l4 4', gym: 'M3 12h18M6 7v10M18 7v10M3.500 9.500v5M20.500 9.500v5', run: 'M14 4.500a1.500 1.500 0 103 0 1.500 1.500 0 00-3 0M7 9l4-2 4 2-3 5 3 2v5M12 14l-2 3-5 1M15 10l2 2h3', game: 'M8 8h8a5 5 0 015 5c0 5-3 6-5 3H8c-2 3-5 2-5-3a5 5 0 015-5zM8 11v3M6.500 12.500h3M15.500 11.500h.01M17.500 13.500h.01',
   cook: 'M5 10h14v6a4 4 0 01-4 4H9a4 4 0 01-4-4zM3 10h18M9 4v3M12 3v4M15 4v3', clean: 'M12 3v9M7 12h10l2 8H5zM10 16v4M14 16v4', brush: 'M14 4l6 6-8 7-5-5zM7 12c-3 1-2 5-4 7 4 1 8 0 9-2', film: 'M4 5h16v14H4zM10 9l5 3-5 3z', call: 'M6 4h3l2 5-2 1.500a10 10 0 004.500 4.500L15 13l5 2v3a2 2 0 01-2 2A14 14 0 014 6a2 2 0 012-2z', moon: 'M19 14.500A8 8 0 019.500 5a8 8 0 109.500 9.500z', bag: 'M5 8h14l-1 12H6zM9 8a3 3 0 016 0',
 };
@@ -42,6 +43,8 @@ export const time = t => { if (!t) return ''; const [h, m] = t.split(':'); retur
 export const cash = n => { try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: S.settings.currency }).format(n); } catch { return n.toFixed(2); } };
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
+// Laptop layout: a sidebar and two columns. theme.js decides, from the window's width and the saved choice.
+export const wide = () => document.documentElement.dataset.view === 'wide';
 export const ui = { tab: 'today', sel: today(), span: 'month', at: today(), cat: '', get month() { return this.at.slice(0, 7); }, calMonth: today().slice(0, 7), calView: 'month', enter: true, grid: '', type: 'task', list: '', pages: [] };
 // A tile opens a page inside the tab: x is 'kind|id'.
 export const tile = (x, title, sub, p = null, over = '', ic = '', c = '') => html`<button class="card tile" data-a="page" data-x="${x}" ${c ? html`style="${col(c)}"` : ''}>${ic ? html`<span class="ico">${icon(ic)}</span>` : ''}${over ? html`<span class="lab">${over}</span>` : ''}<b>${title}</b><small>${sub}</small>${p === null ? '' : html`<span class="bar" aria-hidden="true"><i style="width:${Math.round(p * 100)}%"></i></span>`}</button>`;
@@ -63,8 +66,9 @@ export function toast(msg, label, fn, ms = 6000, also) {
 }
 // Make a change that can be taken back until the next change. `also` adds a second button, as [label, action].
 export function undoable(msg, fn, dates = [], also) {
-  const before = structuredClone(S); fn(); commit(...dates);
-  toast(msg, 'Undo', () => { before.rev = S.rev; replace(before); commit(...dates); }, 6000, also);
+  const before = structuredClone(S); fn(); commit(...dates); const after = structuredClone(S);
+  // Only this change is taken back: another device's changes may have arrived since.
+  toast(msg, 'Undo', () => { const rev = S.rev; replace({ ...merge(after, before, S), undo: before.undo, rev }); commit(...dates); }, 6000, also);
 }
 
 /* ---------- dialogs ---------- */

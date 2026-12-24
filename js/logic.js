@@ -360,7 +360,8 @@ export function timerLeft(t, nowMs) { return t.st === 'run' ? Math.max(0, (t.end
 export function settleTimer(S, nowMs) {
   const t = S.timer;
   if (t.st !== 'run' || nowMs < t.end) return false;
-  S.entries.push({ id: uid(), kind: 'session', date: iso(new Date(t.end)), mins: t.mins, label: '' });
+  const id = `s${t.end}`; // the same on every device, so one timer is counted once
+  if (!S.entries.some(e => e.id === id)) S.entries.push({ id, kind: 'session', date: iso(new Date(t.end)), mins: t.mins, label: '' });
   t.st = 'done';
   return true;
 }
