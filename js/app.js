@@ -14,7 +14,7 @@ onRender(() => {
   const typed = new Map([...view.querySelectorAll('form input')].filter(i => i.value).map(i => [keyOf(i), i.value])), focus = view.contains(el) && (el.form ? { form: keyOf(el) } : el.dataset?.a ? { a: el.dataset.a, x: el.dataset.x } : null);
   head.innerHTML = html`<div class="top"><b>Planner</b><button class="btn" data-a="logger">${icon('pen')}Log</button>${ib('menu', 'Menu', 'menu')}</div>`;
   nav.innerHTML = tabRow();
-  $('#fab').innerHTML = ui.tab === 'money' ? '' : html`<button data-a="quick" aria-label="Quick add">${icon('plus')}</button>`;
+  $('#fab').innerHTML = html`<button data-a="${ui.tab === 'money' ? 'newExpense' : 'quick'}" aria-label="${ui.tab === 'money' ? 'New expense' : 'Quick add'}">${icon('plus')}</button>`;
   view.className = ui.enter ? 'enter' : '';
   view.innerHTML = html`${backupDue() ? html`<div class="notice"><span>It is time to back up your planner.</span><button class="btn" data-a="backup">Back up</button>${ib('x', 'Remind me tomorrow', 'snooze')}</div>` : ''}${tabView()}`;
   for (const i of view.querySelectorAll('form input')) { const k = keyOf(i); if (typed.has(k)) i.value = typed.get(k); if (focus?.form === k) i.focus({ preventScroll: true }); }
@@ -34,6 +34,7 @@ document.addEventListener('change', e => { const el = e.target.closest('[data-c]
 document.addEventListener('input', e => { if ($('#dlg').contains(e.target)) typed(); });
 $('#dlg').addEventListener('close', flush);
 C.settings = saveSettings;
+C.cat = el => { el.form.elements.newcat.value = ''; $('#caterr').textContent = ''; }; // picking a category replaces a typed one
 
 let day = today(), left = Date.now();
 function newDay() { const now = today(); if (now === day) return false; if (ui.sel === day) ui.sel = now; if (ui.month === monthOf(day)) ui.month = monthOf(now); if (ui.calMonth === monthOf(day)) ui.calMonth = monthOf(now); day = now; return true; }

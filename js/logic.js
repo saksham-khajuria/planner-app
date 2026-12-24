@@ -157,7 +157,17 @@ export function streak(dates, now) {
 }
 
 /* ---------- money ---------- */
-export const CATS = { Food: 'coral', Transport: 'amber', Home: 'peach', Health: 'sage', Shopping: 'rose', Fun: 'plum', Bills: 'slate', Other: 'sand' };
+// Suggested categories. Any other name works too, and is offered again once it has been used.
+export const CATS = { Groceries: 'sage', Food: 'coral', Transport: 'amber', Home: 'peach', Health: 'sage', Shopping: 'rose', Fun: 'plum', Bills: 'slate', Other: 'sand' };
+const PAINT = [...new Set(Object.values(CATS))];
+export const catColor = c => (Object.hasOwn(CATS, c) ? CATS[c] : PAINT[[...c.toLowerCase()].reduce((a, k) => (a * 31 + k.codePointAt(0)) % 9973, 7) % PAINT.length]);
+// Categories already used, most recent first, then the unused suggestions.
+export function catsOf(S) {
+  const used = S.entries.filter(e => e.kind === 'expense').reverse().map(e => e.cat);
+  return [...new Set([...used, ...Object.keys(CATS).filter(c => c !== 'Bills')])];
+}
+// "amazon" and "Amazon" are one category.
+export function catName(S, name) { const n = (name || '').trim().replace(/\s+/g, ' ').slice(0, 30).trim(); return [...catsOf(S), 'Bills'].find(c => c.toLowerCase() === n.toLowerCase()) || n; }
 export const cents = n => Math.round((Number(n) || 0) * 100) / 100;
 // A month uses its own income and budget, or the latest earlier month's.
 export function budgetFor(S, m) {
@@ -167,8 +177,8 @@ export function budgetFor(S, m) {
 export const billPaid = (S, id, m) => S.entries.find(e => e.kind === 'paid' && e.ref === id && e.month === m);
 export const billDue = (b, m) => `${m}-${p2(Math.min(b.day, daysInMonth(m)))}`;
 export function moneyFor(S, m) {
-  const expenses = S.entries.filter(e => e.kind === 'expense' && monthOf(e.date) === m).sort((a, b) => b.date.localeCompare(a.date));
-  const by = {};
+  const expenses = S.entries.filter(e => e.kind === 'expense' && monthOf(e.date) === m).reverse().sort((a, b) => b.date.localeCompare(a.date));
+  const by = Object.create(null);
   for (const e of expenses) by[e.cat] = cents((by[e.cat] || 0) + e.amount);
   for (const e of S.entries) if (e.kind === 'paid' && e.month === m) by.Bills = cents((by.Bills || 0) + e.amount);
   const spent = cents(Object.values(by).reduce((a, b) => a + b, 0)), { income, budget } = budgetFor(S, m);

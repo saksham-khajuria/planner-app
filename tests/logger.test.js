@@ -40,7 +40,7 @@ log | Health | Vitamins
 });
 test('bad lines are explained and do not stop good ones', () => {
   const S = setup(); S.items.push({ id: 'a', kind: 'rhythm', title: 'Run long', per: 'week', n: 1 }, { id: 'b', kind: 'rhythm', title: 'Run short', per: 'week', n: 1 });
-  const r = runLog(['hello there', 'did | run', 'did | chess', 'spent | abc | Food', 'spent | 5 | Rockets', 'event | 2026-02-30 | X', 'event | 2026-12-24 25:00 | X', 'log | Health | Mood | 9', 'did | gym | on 2027-01-01',
+  const r = runLog(['hello there', 'did | run', 'did | chess', 'spent | abc | Food', 'spent | 5', 'event | 2026-02-30 | X', 'event | 2026-12-24 25:00 | X', 'log | Health | Mood | 9', 'did | gym | on 2027-01-01',
     'add | Life | X', 'add | Money | X', 'task | App', 'constructor | x', 'pomodoro 0', 'task | App | X | due soon', 'note | ok'].join('\n'), S, now);
   eq(r.results.map(x => x.ok), [...Array(15).fill(false), true]);
   assert.match(r.results[1].msg, /matches 2/); assert.match(r.results[2].msg, /No activity/); eq(r.state.entries.length, 0);

@@ -1,7 +1,7 @@
 // The shape of the saved data, the starting tabs, and the check applied to every load and import.
-import { uid, today, isDate, isMonth, isTime, cents, CATS } from './logic.js';
+import { uid, today, isDate, isMonth, isTime, cents } from './logic.js';
 
-export const VERSION = 4; // 2: activity records name their item as itemId; day view and tracker blocks. 3: daily checklist near the top of the day. 4: Pomodoro count in Work, timer at the end
+export const VERSION = 5; // 2: activity records name their item as itemId; day view and tracker blocks. 3: daily checklist near the top of the day. 4: Pomodoro count in Work, timer at the end. 5: Money is an expense log, with your own categories
 export const COLORS = { amber: '#D98E4A', sage: '#8DA585', rose: '#D9A0A6', coral: '#E58872', peach: '#F0B893', plum: '#A58AA8', slate: '#8A9FB0', sand: '#C9B58E' };
 export const ICONS = ['sun', 'case', 'cal', 'heart', 'coin', 'list', 'star', 'drop', 'book', 'leaf', 'target', 'music'];
 export const GENERAL = ['todo', 'rhythm', 'area', 'tracker', 'counter', 'rating', 'goal', 'events', 'notes'];
@@ -37,6 +37,13 @@ function upgrade4(tabs) {
   if (!work.blocks.some(b => b.type === 'pomos')) work.blocks.splice(work.blocks[0]?.type === 'next' ? 1 : 0, 0, block('pomos', 'Pomodoros'));
   work.blocks.sort((a, b) => (a.type === 'timer') - (b.type === 'timer'));
 }
+// Version 4 had income, budget and bills in Money. Bills stay for anyone who has some; saved amounts are never dropped.
+function upgrade5(tabs, raw) {
+  const money = tabs.find(t => t.id === 'money'); if (!money) return;
+  const bills = raw.items.some(x => x?.kind === 'bill') || raw.entries.some(x => x?.kind === 'paid');
+  money.blocks = money.blocks.filter(b => b.type !== 'money' && (b.type !== 'bills' || bills));
+  for (const b of money.blocks) if (b.type === 'spending' && b.title === 'Where it went') b.title = 'By category';
+}
 
 export function starter() {
   const on = { today: true }, B = block;
@@ -45,7 +52,7 @@ export function starter() {
     { id: 'work', name: 'Work', icon: 'case', color: 'amber', builtin: true, blocks: [B('next', 'Next step'), B('pomos', 'Pomodoros'), B('top3', 'Top 3', on), B('projects', 'Projects', on), B('timer', 'Focus timer')] },
     { id: 'calendar', name: 'Calendar', icon: 'cal', color: 'peach', builtin: true, blocks: [B('calendar', 'Calendar'), B('monthlist', 'This month')] },
     { id: 'life', name: 'Life', icon: 'heart', color: 'sage', builtin: true, blocks: [B('grid', NEW.grid), B('area', 'Fitness', { ...on, chart: true }), B('area', 'Creativity', on), B('area', 'Chores', on), B('area', 'Admin', on)] },
-    { id: 'money', name: 'Money', icon: 'coin', color: 'slate', builtin: true, blocks: [B('money', 'This month'), B('expenses', 'Expenses'), B('spending', 'Where it went'), B('bills', 'Bills')] },
+    { id: 'money', name: 'Money', icon: 'coin', color: 'slate', builtin: true, blocks: [B('expenses', 'Expenses'), B('spending', 'By category')] },
   ];
 }
 export function blank() {
@@ -86,7 +93,7 @@ const ENTRY = {
   count: x => ({ ref: str(x.ref), n: num(x.n, 0, 1e6, 0) }),
   rate: x => ({ ref: str(x.ref), n: int(x.n, 1, 5, 3) }),
   session: x => ({ mins: int(x.mins, 1, 600, 25), label: str(x.label, 200) }),
-  expense: x => ({ title: str(x.title, 300), amount: cents(num(x.amount, 0, 1e9, 0)), cat: Object.hasOwn(CATS, x.cat) ? x.cat : 'Other' }),
+  expense: x => ({ title: str(x.title, 300), amount: cents(num(x.amount, 0, 1e9, 0)), cat: str(x.cat, 30).trim() || 'Other' }),
   paid: x => (isMonth(x.month) ? { ref: str(x.ref), month: x.month, title: str(x.title, 300), amount: cents(num(x.amount, 0, 1e9, 0)) } : null),
 };
 const sched = v => arr(v).map(s => ({ id: str(s.id) || uid(), time: isTime(s.time) ? s.time : '', title: str(s.title, 300), done: !!s.done }));
@@ -106,6 +113,7 @@ export function tidy(raw) {
   if (!(raw.v >= 2)) upgrade(tabs);
   if (!(raw.v >= 3)) upgrade3(tabs);
   if (!(raw.v >= 4)) upgrade4(tabs);
+  if (!(raw.v >= 5)) upgrade5(tabs, raw);
   for (const t of starter()) if (!tabs.some(x => x.id === t.id)) tabs.push(t);
   const clean = (list, kinds, base) => arr(list).flatMap(x => {
     const rest = Object.hasOwn(kinds, x.kind) ? kinds[x.kind](x) : null;

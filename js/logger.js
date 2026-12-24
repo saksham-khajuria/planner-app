@@ -1,5 +1,5 @@
 // Turns pasted commands into changes. Plain code: no AI, no network. It works on a copy, so a preview changes nothing.
-import { isDate, isTime, today as realToday, uid, topFor, countFor, billPaid, cents, CATS, PRI, monthOf } from './logic.js';
+import { isDate, isTime, today as realToday, uid, topFor, countFor, billPaid, cents, catsOf, catName, PRI, monthOf } from './logic.js';
 
 class Problem extends Error {}
 const fail = m => { throw new Problem(m); };
@@ -89,10 +89,9 @@ const COMMANDS = {
   next(S, p, now) { const text = need(p.join(' | '), 'next step'); S.next = { text, date: now }; return [`Next step: ${text}`]; },
   note(S, p, now) { const text = need(p.join(' | '), 'note text'); if (!S.tabs.some(t => t.blocks.some(b => b.type === 'notes'))) fail('Add a Notes block to a tab first'); S.items.push({ id: uid(), kind: 'note', block: '', text, date: now }); return [`Note: ${text}`]; },
   spent(S, [amt, cat, ...p], now) {
-    const a = amount(amt), x = extras(p, ['on'], now), c = Object.keys(CATS).find(k => k !== 'Bills' && k.toLowerCase() === (cat || '').toLowerCase());
-    if (!c) fail(`Category must be one of ${Object.keys(CATS).filter(k => k !== 'Bills').join(', ')}`);
+    const a = amount(amt), x = extras(p, ['on'], now), c = catName(S, need(cat, 'category')), made = catsOf(S).includes(c) ? '' : ', new category';
     S.entries.push({ id: uid(), kind: 'expense', date: x.date, title: x.rest.join(', ') || c, amount: a, cat: c });
-    return [`Spent ${a.toFixed(2)} on ${x.rest.join(', ') || c} (${c})${when(x.date, now)}`];
+    return [`Spent ${a.toFixed(2)} on ${x.rest.join(', ') || c} (${c}${made})${when(x.date, now)}`];
   },
   paid(S, [name, ...p], now) {
     none(p); const b = find(S.items.filter(i => i.kind === 'bill'), name, 'bill'), m = monthOf(now);
@@ -147,7 +146,7 @@ spent | 12.50 | Food | what it was
 paid | bill name
 log | Tab | Tracker | number
 
-Optional: due and low/medium/high on task, todo and add. Add "| on 2026-12-22" to did, done, pomodoro, spent or log for a past day. Events are work or personal. Spending categories: ${Object.keys(CATS).filter(c => c !== 'Bills').join(', ')}.
+Optional: due and low/medium/high on task, todo and add. Add "| on 2026-12-22" to did, done, pomodoro, spent or log for a past day. Events are work or personal. Spending categories: ${catsOf(S).join(', ')}, or a new one if none fits.
 
 Tabs: ${S.tabs.map(t => t.name).join(', ')}
 Projects: ${names('project')}
