@@ -1,5 +1,5 @@
 // Serves the app from the phone. VERSION and FILES are written by `npm run stamp`.
-const VERSION = 'ab65d477ff90';
+const VERSION = 'cd0bc7d135fc';
 const FILES = ["./","fonts/fraunces-latin-ext.woff2","fonts/fraunces-latin.woff2","fonts/inter-latin-ext.woff2","fonts/inter-latin.woff2","icons/photo-180.png","icons/photo-192.png","icons/photo-512.png","index.html","js/app.js","js/blocks/day.js","js/blocks/general.js","js/blocks/money.js","js/blocks/rhythm.js","js/blocks/todo.js","js/blocks/trackers.js","js/blocks/work.js","js/charts.js","js/db.js","js/logger.js","js/logic.js","js/more.js","js/state.js","js/tabs.js","js/ui.js","manifest.webmanifest","styles.css"];
 const PREFIX = 'planner-app-', CACHE = PREFIX + VERSION;
 

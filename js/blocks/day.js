@@ -18,12 +18,12 @@ A.openDay = d => { close(); ui.sel = d; ui.grid = ''; ui.calMonth = monthOf(d); 
 const amount = (x, work) => (x.name === work && (workOn(S, ui.sel).length || (ui.sel === today() && openTasks(S).length)) ? workText(workOn(S, ui.sel)) || '0%' : !x.all ? '–' : x.done >= x.all ? `${x.done} done` : `${x.done}/${x.all}`);
 BLOCKS.summary = { name: 'Day summary', desc: 'The date, day score and pebbles', render: () => {
   const g = dayGroups(S, ui.sel, today()), p = scoreOf(g), tab = id => S.tabs.find(t => t.id === id);
-  // Work, Life and Schedule are always listed, even on an empty day.
-  const rows = [...g]; for (const [name, color] of [['Schedule', 'slate'], [tab('life').name, tab('life').color], [tab('work').name, tab('work').color]]) if (!rows.some(x => x.name === name)) rows.unshift({ name, color, done: 0, all: 0 });
+  // Work and Life are always listed; time blocks and events only when there are some.
+  const rows = [...g]; for (const [name, color] of [[tab('life').name, tab('life').color], [tab('work').name, tab('work').color]]) if (!rows.some(x => x.name === name)) rows.unshift({ name, color, done: 0, all: 0 });
   const order = [tab('work').name, tab('life').name]; rows.sort((a, b) => (order.indexOf(a.name) + 1 || (a.name === 'Schedule' ? 9 : 5)) - (order.indexOf(b.name) + 1 || (b.name === 'Schedule' ? 9 : 5)));
   return html`<section class="card hero"><h1 class="day">${fmt(ui.sel, { weekday: 'long' })}</h1><p class="mut">${fmt(ui.sel, { month: 'long', day: 'numeric', year: 'numeric' })}${ui.sel === today() ? ' · Today' : ''}</p>
     <div class="mid">${pebbles(p || 0)}<div class="pc num">${p || 0}<small>%</small></div></div>
-    <ul class="brk">${rows.map(x => html`<li style="${col(x.color)}"><span>${x.name}</span>${bar(pct(x.done, x.all), x.name)}<span class="num">${amount(x, tab('work').name)}</span></li>`)}<li><span>Pomodoros</span><span></span><span class="num">${pomosOn(S, ui.sel)}</span></li></ul></section>`;
+    <ul class="brk">${rows.map(x => html`<li style="${col(x.color)}"><span>${x.name === 'Schedule' ? 'Plans' : x.name}</span>${bar(pct(x.done, x.all), x.name === 'Schedule' ? 'Plans' : x.name)}<span class="num">${amount(x, tab('work').name)}</span></li>`)}<li><span>Pomodoros</span><span></span><span class="num">${pomosOn(S, ui.sel)}</span></li></ul></section>`;
 } };
 BLOCKS.week = { name: 'Week strip', desc: 'Move between days', render: () => html`<div><div class="week">${weekOf(ui.sel).map(d => { const p = score(d); return html`<button data-a="day" data-x="${d}" aria-pressed="${d === ui.sel}" class="${d === today() ? 'now' : ''}" aria-label="${fmt(d, { weekday: 'long', month: 'long', day: 'numeric' })}${p === null ? '' : `, ${p}%`}">${fmt(d, { weekday: 'short' })}<b class="num">${+d.slice(8)}</b><div class="bar" style="${col('coral')}"><i style="width:${p || 0}%"></i></div></button>`; })}</div>
   <div class="wnav">${ib('l', 'Previous week', 'day', addDays(ui.sel, -7))}<button class="btn" data-a="day" data-x="${today()}" ${ui.sel === today() ? html`disabled` : ''}>Today</button>${ib('r', 'Next week', 'day', addDays(ui.sel, 7))}</div></div>` };
@@ -67,11 +67,11 @@ A.slot = id => { const s = scheduleFor(S, ui.sel, today()).find(x => x.id === id
 A.newSlot = () => A.quick('block');
 A.editSlot = id => { const day = ui.sel, s = own().find(x => x.id === id); edit('Edit time block', [{ name: 'title', label: 'What', value: s.title, required: true }, { name: 'time', label: 'Time (optional)', type: 'time', value: s.time }], v => { if (!v.title) return false; s.title = v.title; s.time = v.time.slice(0, 5); commit(...ok(day)); }, { del: () => undoable('Time block deleted', () => { S.days[day].schedule = S.days[day].schedule.filter(x => x.id !== id); }, ok(day)) }); };
 A.template = () => { const l = scheduleFor(S, ui.sel, today()); undoable(l.length ? 'New days will start with these blocks' : 'New days will start empty', () => { S.template = l.map(({ time, title }) => ({ id: uid(), time, title })); }); };
-BLOCKS.schedule = { name: 'Schedule', desc: 'Time blocks and events for the day', render: b => {
+BLOCKS.schedule = { name: 'Time blocks', desc: 'A button to add one, and the day\'s blocks and events', render: b => {
   const slots = scheduleFor(S, ui.sel, today()), l = [...slots, ...eventsOn(S, ui.sel).map(e => ({ ...e, ev: true }))].sort((x, y) => (x.time || '').localeCompare(y.time || ''));
-  if (!l.length && ui.sel < today()) return '';
-  return card(b, html`${l.length ? html`<ul class="tl">${l.map(s => html`<li class="row ${s.done ? 'done' : ''}" style="${col(!s.ev ? 'slate' : s.cat === 'work' ? 'amber' : 'rose')}"><span class="tm num">${s.time ? time(s.time) : 'Any time'}</span>${check(s.done, s.ev ? 'event' : 'slot', s.id, s.title)}<button class="t" data-a="${s.ev ? 'editEvent' : 'editSlot'}" data-x="${s.id}"><span class="tx">${s.title}</span>${s.ev ? html`<small>Event${s.note ? ` · ${s.note}` : ''}</small>` : ''}</button></li>`)}</ul>` : empty(NONE)}
-    <div class="add"><button class="btn" data-a="newSlot">${icon('plus')}Time block</button>${slots.length || S.template.length ? html`<button class="btn" data-a="template">Use for new days</button>` : ''}</div>`, l.length ? html`<span class="mut sm num">${l.filter(s => s.done).length} of ${l.length}</span>` : '');
+  const add = html`<button class="btn" data-a="newSlot">${icon('plus')}Time block</button>`;
+  if (!l.length) return ui.sel < today() ? '' : html`<div class="add" style="margin:0">${add}${S.template.length ? html`<button class="btn" data-a="template">Start new days empty</button>` : ''}</div>`; // an empty day is only a button
+  return html`<section class="card" data-b="${b.id}" aria-label="Time blocks and events"><ul class="tl">${l.map(s => html`<li class="row ${s.done ? 'done' : ''}" style="${col(!s.ev ? 'slate' : s.cat === 'work' ? 'amber' : 'rose')}"><span class="tm num">${s.time ? time(s.time) : 'Any time'}</span>${check(s.done, s.ev ? 'event' : 'slot', s.id, s.title)}<button class="t" data-a="${s.ev ? 'editEvent' : 'editSlot'}" data-x="${s.id}"><span class="tx">${s.title}</span>${s.ev ? html`<small>Event${s.note ? ` · ${s.note}` : ''}</small>` : ''}</button></li>`)}</ul><div class="add">${add}${slots.length ? html`<button class="btn" data-a="template">Use for new days</button>` : ''}</div></section>`;
 } };
 
 /* everything recorded on the day */
