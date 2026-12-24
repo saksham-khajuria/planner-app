@@ -1,8 +1,9 @@
 // The day view (Today tab), the tracker grid and the Calendar. All of them follow one shared date: ui.sel.
 import { S } from '../db.js';
-import { lookFor, areaColor, html, $, A, F, BLOCKS, PAGES, tile, card, check, icon, ib, empty, commit, undoable, form, edit, show, close, values, fields, item, add, ui, col, fmt, time, md, cash, render, toast, plural, wide } from '../ui.js';
+import { lookFor, areaColor, html, $, A, F, BLOCKS, PAGES, tile, card, check, icon, ib, empty, commit, undoable, form, edit, show, close, values, fields, item, add, ui, col, fmt, time, md, cash, render, toast, plural, wide, hero } from '../ui.js';
 import { bar, weekHead } from '../charts.js';
 import { scene, pebble, slope, phaseOf } from '../climb.js';
+import { rooftops } from '../hero.js';
 import { today, addDays, weekOf, weekStart, monthOf, addMonths, monthDays, pct, dayGroups, scoreOf, tabItems, scheduleFor, eventsOn, onDay, doneOn, tally, markers, didDates, rhythmText, pomosOn, isTask, openTasks, projectOf, progress, workOn, workText, todoOn, byTodo, hm, timeOn, dayOf, carried, doneIn, spanRange, spanMove, daysBetween, uid } from '../logic.js';
 import { newTodo } from './todo.js';
 import { showing } from './now.js';
@@ -20,11 +21,13 @@ A.openDay = d => { close(); ui.sel = d; ui.grid = ''; ui.calMonth = monthOf(d); 
 const amount = (x, work) => (x.name === work && (workOn(S, ui.sel).length || (ui.sel === today() && openTasks(S).length)) ? workText(workOn(S, ui.sel)) || '0%' : !x.all ? '–' : x.done >= x.all ? `${x.done} done` : `${x.done}/${x.all}`);
 const hueOf = x => { const i = x.kind === 'did' ? item(S.entries.find(e => e.id === x.id)?.itemId) : item(x.id); return x.kind === 'work' ? S.tabs.find(t => t.id === 'work').color : i?.block ? areaColor(i.block) : { session: 'coral', slot: 'slate', event: 'rose' }[x.kind] || 'plum'; };
 const MOTTO = [[100, 'Made it to the top'], [60, 'Nearly up there'], [1, 'Doing my best'], [0, 'One small push to start']];
+const PACE = [[100, 'Mission complete'], [60, 'Locked in'], [1, 'Picking up speed'], [0, 'Pick one thing. Go.']];
 BLOCKS.summary = { name: 'The climb', desc: 'The day as a boulder and a hill', render: () => {
   const l = carried(S, ui.sel), p = score(ui.sel) || 0, now = ui.sel === today(), h = new Date().getHours(), n = l.length;
   const hello = !now ? fmt(ui.sel, { weekday: 'long' }) : h < 5 ? 'Still up?' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening', date = fmt(ui.sel, { ...(now ? { weekday: 'long' } : {}), month: 'long', day: 'numeric' });
   const line = now ? (p || !n ? MOTTO.find(([k]) => p >= k)[1] : 'Doing my best') : ui.sel > today() ? 'Another hill, another day' : n ? `${plural(n, 'thing')} carried` : 'A day of rest';
-  return html`<section class="card climb">${scene(Math.min(100, p), l.map(hueOf), now ? phaseOf(h) : 'dusk')}<div class="gt"><h1>${hello}</h1><p>${date}</p><p class="motto">${line}</p></div><button data-a="dayScore" aria-label="${p}% of the day done, ${plural(n, 'thing')} finished. See the details"></button></section>`;
+  const quick = now ? PACE.find(([k]) => p >= k)[1] : ui.sel > today() ? 'Next mission' : n ? `${plural(n, 'thing')} handled` : 'Recharge day';
+  return html`<section class="card climb">${(hero() ? rooftops : scene)(Math.min(100, p), l.map(hueOf), now ? phaseOf(h) : 'dusk')}<div class="gt"><h1>${hello}</h1><p>${date}</p><p class="motto">${hero() ? quick : line}</p></div><button data-a="dayScore" aria-label="${p}% of the day done, ${plural(n, 'thing')} finished. See the details"></button></section>`;
 } };
 A.dayScore = () => {
   const g = dayGroups(S, ui.sel, today()), tab = id => S.tabs.find(t => t.id === id);
