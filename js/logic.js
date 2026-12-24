@@ -57,11 +57,31 @@ export function makeActivity(S, id, now) {
 }
 
 export const sameName = (a, b) => { const k = s => s.toLowerCase().replace(/[?!.\s]+$/, '').replace(/\s+/g, ' ').trim(); return k(a) === k(b); };
-// One record per activity and day; a second one only adds what is new. Returns false if nothing changed.
-export function logDid(S, r, date, note = '', mins = 0) {
+/* ---------- lengths of time ---------- */
+// 45 -> "45 min", 60 -> "1h", 90 -> "1h 30m"
+export const hm = n => (n < 60 ? `${n} min` : `${Math.floor(n / 60)}h${n % 60 ? ` ${n % 60}m` : ''}`);
+const H = '(?:hours|hour|hrs|hr|h)', M = '(?:minutes|minute|mins|min|m)';
+const SPAN = new RegExp(`^(\\+|another\\s+|plus\\s+)?\\s*(?:(\\d{1,2}(?:[.,]\\d{1,2})?)\\s*${H}(?:\\s*(?:and\\s+)?(\\d{1,2})\\s*${M}?)?|(\\d{1,4})\\s*${M}|(half an|an|one)\\s+hour)$`, 'i');
+// "2 hours", "1.5h", "1h 30m", "45 min", "+2 hours", "2 more hours". Returns { mins, more }, or null when it is not a length of time.
+export function spanOf(text) {
+  const bare = text.trim().replace(/(\s)more(\s)/i, '$1').replace(/\s+more$/i, ''), m = SPAN.exec(bare); if (!m) return null;
+  const n = m[5] ? (/half/i.test(m[5]) ? 30 : 60) : m[4] ? +m[4] : Math.round(+m[2].replace(',', '.') * 60) + (+m[3] || 0);
+  return n > 0 ? { mins: Math.min(1440, n), more: !!m[1] || bare !== text.trim() } : null;
+}
+// Time per activity over some days, longest first.
+export function timeOn(S, ids, days) {
+  const by = new Map(); for (const e of S.entries) if (e.kind === 'did' && e.mins && ids.has(e.itemId) && days.includes(e.date)) by.set(e.itemId, (by.get(e.itemId) || 0) + e.mins);
+  return by;
+}
+
+// One record per activity and day. A new time replaces the day's total, or adds to it with `more`. Returns false if nothing changed.
+export function logDid(S, r, date, note = '', mins = 0, more = false) {
   const e = S.entries.find(x => x.kind === 'did' && x.itemId === r.id && x.date === date);
   if (!e) { S.entries.push({ id: uid(), kind: 'did', itemId: r.id, date, note, mins }); return true; }
-  const more = note && !e.note.toLowerCase().includes(note.toLowerCase()); if (more) e.note = [e.note, note].filter(Boolean).join(', '); if (mins && mins !== e.mins) { e.mins = mins; return true; } return !!more;
+  const old = JSON.stringify(e);
+  if (note && !e.note.toLowerCase().includes(note.toLowerCase())) e.note = [e.note, note].filter(Boolean).join(', ');
+  if (mins) e.mins = Math.min(1440, more ? e.mins + mins : mins);
+  return JSON.stringify(e) !== old;
 }
 // A planned activity is a to-do with the activity's name in the same area.
 export const activityFor = (S, x) => S.items.find(r => r.kind === 'rhythm' && r.block === x.block && sameName(r.title, x.title));
@@ -112,7 +132,7 @@ export function reopenTask(S, x) {
 }
 
 /* ---------- day score ---------- */
-const itemOf = (S, x, wait = false) => ({ wait, key: x.id, kind: 'todo', task: isTask(x), title: x.title, on: !!x.done, a: 'todo', x: x.id, due: x.due, from: x.from, done: x.done, note: x.note });
+const itemOf = (S, x, wait = false) => ({ wait, key: x.id, kind: 'todo', task: isTask(x), title: x.title, on: !!x.done, a: 'todo', x: x.id, due: x.due, from: x.from, done: x.done, note: x.note, ...(x.mins && !x.done ? { sub: `${hm(x.mins)} planned` } : {}) });
 export const countFor = (S, ref, date) => S.entries.find(e => e.kind === 'count' && e.ref === ref && e.date === date)?.n || 0;
 export const rateFor = (S, ref, date) => S.entries.find(e => e.kind === 'rate' && e.ref === ref && e.date === date)?.n || 0;
 export const trackOn = (S, ref, date) => S.entries.some(e => e.kind === 'track' && e.ref === ref && e.date === date);

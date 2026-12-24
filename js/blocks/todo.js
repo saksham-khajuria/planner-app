@@ -1,14 +1,17 @@
 import { S } from '../db.js';
 import { html, A, F, BLOCKS, card, check, ib, icon, empty, addForm, commit, undoable, toast, edit, item, add, ui, col, md, plural, render } from '../ui.js';
 import { bar } from '../charts.js';
-import { today, byTodo, PRI, pct, topFor, isTask, pruneProject, activityFor, logDid } from '../logic.js';
+import { today, byTodo, PRI, pct, topFor, isTask, pruneProject, activityFor, logDid, hm } from '../logic.js';
 
 const PCOL = ['', 'sage', 'peach', 'coral'];
 export const actDay = () => (ui.sel > today() ? today() : ui.sel); // ticks on a future day count for today
+// Hours and minutes side by side, for the time spent on an activity or planned for it.
+export const timeFields = (n = 0) => [{ name: 'hours', label: 'Hours (optional)', type: 'number', min: 0, max: 24, value: Math.floor(n / 60) || '' }, { name: 'mins', label: 'Minutes (optional)', type: 'number', min: 0, max: 1440, value: n % 60 || '' }];
+export const readTime = v => Math.min(1440, Math.max(0, Math.round((+v.hours || 0) * 60 + (+v.mins || 0))));
 export const dueText = d => (!d ? '' : d === today() ? 'Today' : md(d));
 
 export const todoRow = (x, star = false) => html`<li class="row ${x.done ? 'done' : ''}">${check(x.done, 'todo', x.id, x.title)}
-  <button class="t" data-a="editTodo" data-x="${x.id}"><span class="tx">${x.title}</span>${x.due || star ? html`<small>${x.due ? (!x.done && x.due < today() ? 'Overdue, ' : '') + dueText(x.due) : 'Someday'}</small>` : ''}${x.done && x.done !== ui.sel ? html`<small>Done ${md(x.done)}</small>` : ''}${x.note ? html`<small class="note">${x.note}</small>` : ''}</button>
+  <button class="t" data-a="editTodo" data-x="${x.id}"><span class="tx">${x.title}</span>${x.due || star ? html`<small>${x.due ? (!x.done && x.due < today() ? 'Overdue, ' : '') + dueText(x.due) : 'Someday'}</small>` : ''}${x.mins && !x.done ? html`<small>${hm(x.mins)} planned</small>` : ''}${x.done && x.done !== ui.sel ? html`<small>Done ${md(x.done)}</small>` : ''}${x.note ? html`<small class="note">${x.note}</small>` : ''}</button>
   ${x.pri ? html`<span class="tag" style="${col(PCOL[x.pri])}"><i class="dot"></i>${PRI[x.pri]}</span>` : ''}
   ${star && !x.done ? html`<button class="ib star" data-a="star" data-x="${x.id}" aria-pressed="${x.top === ui.sel}" aria-label="Top 3: ${x.title}">${icon('star')}</button>` : ''}</li>`;
 
@@ -20,7 +23,7 @@ export function todoList(list, key, star) {
 }
 A.showDone = k => { ui['open' + k] = !ui['open' + k]; render(); };
 A.todo = id => { const x = item(id); if (isTask(x)) return A[x.done ? 'reopen' : 'finish'](id); const d = actDay(), was = x.done, r = !was && activityFor(S, x);
-  if (r) return undoable(`${x.title}: done`, () => { S.items = S.items.filter(i => i !== x); logDid(S, r, d, x.note); }, [d, x.due].filter(k => k && k <= today())); // a planned activity becomes a record
+  if (r) return undoable(`${x.title}: done${x.mins ? `, ${hm(x.mins)}` : ''}`, () => { S.items = S.items.filter(i => i !== x); logDid(S, r, d, x.note, x.mins, true); }, [d, x.due].filter(k => k && k <= today())); // a planned activity becomes a record
   undoable(was ? `${x.title}: not done` : `${x.title}: done`, () => { x.done = was ? '' : d; }, [d, was, x.due].filter(k => k && k <= today())); };
 A.star = id => {
   const x = item(id);
@@ -31,12 +34,12 @@ A.star = id => {
 A.editTodo = id => {
   const x = item(id), lists = S.tabs.flatMap(t => t.blocks.filter(b => ['todo', 'area'].includes(b.type)).map(b => ['b:' + b.id, `${t.name}: ${b.title}`]));
   const projects = [['p:', 'Work: no project'], ...S.items.filter(i => i.kind === 'project').map(p => ['p:' + p.id, 'Work: ' + p.title])];
-  edit(isTask(x) ? 'Edit task' : 'Edit to-do', [{ name: 'title', label: 'Title', value: x.title, required: true }, { name: 'due', label: 'Due date (optional)', type: 'date', value: x.due }, { name: 'note', label: 'Note (optional)', value: x.note },
+  edit(isTask(x) ? 'Edit task' : 'Edit to-do', [{ name: 'title', label: 'Title', value: x.title, required: true }, { name: 'due', label: 'Due date (optional)', type: 'date', value: x.due }, { name: 'note', label: 'Note (optional)', value: x.note }, ...(activityFor(S, x) ? timeFields(x.mins) : []),
     { name: 'pri', label: 'Priority', type: 'select', value: x.pri, options: [[0, 'None'], [1, 'Low'], [2, 'Medium'], [3, 'High']] },
     { name: 'home', label: 'List', type: 'select', value: x.project !== undefined ? 'p:' + x.project : 'b:' + x.block, options: [...projects, ...lists] }],
   v => {
     if (!v.title) return false;
-    const old = x.due; x.title = v.title; x.due = v.due; x.note = v.note; x.pri = +v.pri;
+    const old = x.due; x.title = v.title; x.due = v.due; x.note = v.note; x.pri = +v.pri; if ('hours' in v) { if (readTime(v)) x.mins = readTime(v); else delete x.mins; }
     if (v.home[0] === 'p') { x.project = v.home.slice(2); x.block = ''; } else { delete x.project; x.block = v.home.slice(2); }
     commit(old, x.due);
   }, { extra: S.tabs.some(t => t.blocks.some(b => b.type === 'area' && b.id === x.block)) && x.project === undefined ? html`<button type="button" class="btn" style="margin-top:12px" data-a="daily" data-x="${id}">Track it as an activity</button>` : '', del: () => undoable(`${x.title}: deleted`, () => { S.items = S.items.filter(i => i !== x); if (isTask(x)) pruneProject(S, x.project); }, [x.due, x.done]) });

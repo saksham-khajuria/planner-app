@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runLog, instructions } from '../js/logger.js';
 import { blank, block, tidy } from '../js/state.js';
-import { diff, revert, countFor, todoOn, todoDue } from '../js/logic.js';
+import { diff, revert, countFor, todoOn, todoDue, spanOf, hm, timeOn } from '../js/logic.js';
 
 const now = '2026-12-23', eq = assert.deepEqual;
 function setup() {
@@ -98,7 +98,7 @@ test('projects, steps, events, money and new activities work as checklist lines'
   const e = r.state.entries; eq(e.filter(x => x.kind === 'session').length, 5); eq(e.find(x => x.kind === 'expense').amount, 14); eq(e.find(x => x.kind === 'did').itemId, it.find(i => i.title === 'Swim').id);
 });
 test('the example in the AI instructions is accepted by the logger', () => {
-  const S = setup(), t = instructions(S, now), ex = t.slice(t.indexOf('You:\n') + 5, t.indexOf('MY NAMES')).trim(), r = runLog(ex, S, now); eq(r.results.map(x => x.ok), [true, true, true, true]);
+  const S = setup(), t = instructions(S, now), ex = t.slice(t.lastIndexOf('You:\n') + 5, t.lastIndexOf('MY NAMES')).trim(), r = runLog(ex, S, now); eq(r.results.map(x => x.ok), Array(7).fill(true)); eq(r.state.items.find(i => i.title === 'Gym' && i.kind === 'todo')?.mins, 60);
 });
 
 test('an unlabelled date on an open item is its deadline, and Time is the day it goes on the list', () => {
@@ -122,4 +122,28 @@ test('messy pastes read the same: hidden characters, escapes, bullets, quotes, c
   const want = [1, [['Start ticket and send plan', '2026-12-22', '2026-12-26']]];
   for (const t of [l, '\u200b' + l, l.replace('Time', '\u2068Time'), l.replace('[ ]', '\\[ \\]'), l.replace('- [', '◦ ['), l.replace('- [ ]', '○'), '> ' + l, l.replace(' - Time', '\n- Time'), l.replace(' - 12/26', ' -\n12/26'), l.replace(' - 12/26', ' 12/26'), l.replace(' - 12/26', '- 12/26'), l.replace(/ /g, '\u00a0')]) eq(get(t), want, t);
   eq(runLog('- [ ] Life - 👨‍👩‍👧 dinner\n- [ ] Life - Read 24/7 guide', setup(), now).state.items.filter(i => i.kind === 'todo').map(i => i.title), ['👨‍👩‍👧 dinner', 'Read 24/7 guide']);
+});
+
+/* ---------- time spent ---------- */
+test('lengths of time are read, and other text is not', () => {
+  const m = t => spanOf(t)?.mins; eq(['2 hours', '1.5h', '1h 30m', '1 hour 30 minutes', '1 hr and 15 min', '45 min', '90m', 'half an hour', 'an hour'].map(m), [120, 90, 90, 90, 75, 45, 90, 30, 60]);
+  eq(['GTA 6', '2', '0 min', 'hour', '3 PM', '2 hours of chords', 'h'].map(m), Array(7).fill(undefined)); eq(['+2 hours', '2 more hours', '2 hours more', 'another 30 min'].map(t => spanOf(t)?.more), [true, true, true, true]); eq([45, 60, 90, 605].map(hm), ['45 min', '1h', '1h 30m', '10h 5m']);
+});
+const run = (S, ...l) => l.reduce((s, t) => { const r = runLog(t, s, now); eq(r.results.filter(x => !x.ok), [], t); return r.state; }, S), mins = S => S.entries.filter(e => e.kind === 'did').map(e => e.mins);
+test('a day has one total: a new time replaces it, a plus adds to it', () => {
+  const a = run(setup(), '- [x] Activity - Creativity > Guitar - 1 hour'); eq(mins(a), [60]);
+  eq(mins(run(a, '- [x] Life - Guitar - 1 hour')), [60]); eq(mins(run(a, '- [x] Life - Guitar - 2 hours')), [120]); const b = run(a, '- [x] Life - Guitar - scales - +2 hours'); eq([mins(b), b.entries[0].note], [[180], 'scales']);
+  assert.match(runLog('- [x] Life - Guitar - +2 hours', a, now).results[0].msg, /\+2h, 3h in total/); assert.match(runLog('- [x] Life - Guitar - 30 min', a, now).results[0].msg, /30 min instead of 1h/);
+  const u = structuredClone(b); revert(u, diff(a, b)); eq(mins(u), [60]); eq(mins(run(a, 'Guitar 2 hours - Time: Dec 22, 2026')), [60, 120]); eq(mins(run(a, 'Life - Guitar for 45 min')), [45]);
+  eq(mins(run(a, '- [x] Life - Guitar - +30 hours'))[0], 1440);
+});
+test('new activities can be added under Fun, and named again later', () => {
+  const S = run(setup(), '- [x] Activity - Fun > Movie - Alien - 2 hours', '- [x] Life - Movie - 1h 30m - Time: Dec 22, 2026', '- [x] Activity - Fun > Movie - +10 min'), l = S.items.filter(i => i.title === 'Movie'); eq(l.length, 1); eq(mins(S), [130, 90]);
+  eq([...timeOn(S, new Set([l[0].id]), ['2026-12-22', now]).values()], [220]);
+});
+test('a planned activity keeps its hours until it is done', () => {
+  const S = run(setup(), '- [x] Activity - Fun > PS5 - Time: Dec 1, 2026', '- [ ] Life - PS5 - GTA 6 - 3 hours - Time: Dec 24, 2026'), p = S.items.find(i => i.kind === 'todo'); eq([p.title, p.note, p.mins, p.due], ['PS5', 'GTA 6', 180, '2026-12-24']); eq(mins(S), [0]);
+  eq(tidy(structuredClone(S)).items.find(i => i.kind === 'todo').mins, 180); eq(run(S, '- [ ] Life - PS5 - 2 hours - Time: Dec 24, 2026').items.filter(i => i.kind === 'todo').map(i => i.mins), [120]);
+  const next = t => { const r = runLog(t, S, '2026-12-24').state; return [r.items.filter(i => i.kind === 'todo').length, r.entries.at(-1).mins, r.entries.at(-1).date]; }; eq(next('- [x] Life - PS5 - 2 hours'), [0, 120, '2026-12-24']); eq(next('- [x] Life - PS5'), [0, 180, '2026-12-24']);
+  eq(run(setup(), '- [ ] Life - Call Sam - 20 min').items.find(i => i.title === 'Call Sam').note, '20 min');
 });

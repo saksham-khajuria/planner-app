@@ -1,5 +1,5 @@
 // Reads checklist lines such as "- [x] Work - Fix login - Time: Dec 22, 2026 at 11:00 AM". Plain rules: no AI, no network.
-import { uid, isDate, isTime, addDays, daysBetween, isTask, openTasks, projectOf, cents, catsOf, catName, PRI, sameName, logDid } from './logic.js';
+import { uid, isDate, isTime, addDays, daysBetween, isTask, openTasks, projectOf, cents, catsOf, catName, PRI, sameName, logDid, spanOf, hm } from './logic.js';
 
 export class Problem extends Error { constructor(m, where) { super(m); this.where = where; } }
 export const fail = (m, where) => { throw new Problem(m, where); };
@@ -43,7 +43,9 @@ function word(text) { for (const [w, kind] of WORDS) { const rest = after(text, 
 // A place that already exists in the app. The longest name wins.
 function known(S, text) {
   const all = [...lists(S).map(x => ({ kind: 'list', x })), ...rhythms(S).map(x => ({ kind: 'did', x })), ...S.items.filter(i => i.kind === 'project').map(x => ({ kind: 'project', x }))].sort((a, b) => b.x.title.length - a.x.title.length);
-  for (const k of all) { const rest = after(text, k.x.title); if (rest !== null) return { ...k, rest }; }
+  for (const k of all) { const rest = after(text, k.x.title); if (rest !== null) return { ...k, rest };
+    const m = k.kind === 'did' && text.toLowerCase().startsWith(k.x.title.toLowerCase()) && /^\s+(?:for\s+)?(.*)$/i.exec(text.slice(k.x.title.length)); if (m && spanOf(m[1].split(SEP)[0])) return { ...k, rest: m[1] }; // "Guitar 2 hours"
+  }
   return null;
 }
 // "Work", "Work:" or "## Work" alone on a line covers the lines under it.
@@ -66,13 +68,15 @@ export function readLine(S, line, now, head, prune) {
   if (!at) fail('Start it with Work, Life, or the name of an activity', true);
 
   // Take the dates out. "Time:" is the day it was opened or done. "Due:", or a date with no label, is the deadline.
-  let when = null, stamp = null, dead = null, pri = 0, mins = 0; const segs = [];
-  for (const p of at.rest.split(SEP).map(x => x.trim()).filter(Boolean)) {
+  let when = null, stamp = null, dead = null, pri = 0, span = null; const segs = [], life = ['did', 'activity', 'life', 'list'].includes(at.kind);
+  // "Guitar 2 hours" and "Guitar for 2 hours" read like "Guitar - 2 hours", when Guitar is an activity.
+  const apart = p => { const k = life && /^(.*?\S)\s+(?:for\s+)?(\+?\s*(?:\d|half an|an hour|one hour|another ).*)$/i.exec(p); return k && spanOf(k[2]) && (at.kind === 'activity' || rhythms(S).some(r => sameName(r.title, k[1].split('>').at(-1).trim()))) ? [k[1], k[2]] : [p]; };
+  for (const p of at.rest.split(SEP).map(x => x.trim()).filter(Boolean).flatMap(apart)) {
     const l = LABEL.exec(p), w = parseWhen(l ? l[1] : p.replace(/^(?:on|by)\s+/i, ''), now);
     if (l) { if (!w) fail(`"${l[1]}" is not a date like Dec 24, 2026 at 3:00 PM`); if (/^(due|by)/i.test(p)) dead = w; else when = w; }
     else if (w?.sure) { if (/^by\s/i.test(p)) dead = w; else stamp = w; }
     else if (/^(low|medium|high)(\s+priority)?$/i.test(p)) pri = PRI.indexOf(p.toLowerCase().split(/\s/)[0]);
-    else if (['did', 'activity', 'life', 'list'].includes(at.kind) && (m = /^(\d{1,4})\s*(?:m|min|mins|minutes)$/i.exec(p))) mins = Math.min(1440, +m[1]);
+    else if (life && spanOf(p)) span = { ...spanOf(p), text: p };
     else segs.push(p);
   }
   if (at.kind === 'event') when ??= dead;
@@ -89,14 +93,14 @@ export function readLine(S, line, now, head, prune) {
     const open = l.find(x => !x.done && (!given || on(x))) || (box && !was ? l.find(x => !x.done) : undefined);
     if (!open && was) return [`Already done: ${was.title}`];
     if (open && !box) {
-      if (pri) open.pri = pri; const moved = dead && open.due !== due;
+      if (pri) open.pri = pri; if (o.mins) open.mins = o.mins; const moved = dead && open.due !== due;
       if (given && (!open.due || moved)) { open.due = due; if (from) open.from = from; else delete open.from; }
-      return [`Already there: ${open.title}${dueMsg(open, now)}`, moved && day <= now ? day : undefined];
+      return [`Already there: ${open.title}${open.mins ? `, ${hm(open.mins)}` : ''}${dueMsg(open, now)}`, moved && day <= now ? day : undefined];
     }
-    const x = open || { id: uid(), kind: 'todo', title: o.title, block: '', due, ...(from && !box ? { from } : {}), pri, done: '', note: o.note || '', top: '', topAt: 0, ...o.home() };
+    const x = open || { id: uid(), kind: 'todo', title: o.title, block: '', due, ...(from && !box ? { from } : {}), pri, done: '', note: o.note || '', top: '', topAt: 0, ...(o.mins ? { mins: o.mins } : {}), ...o.home() };
     if (!open) S.items.push(x);
     if (box) { x.done = past; if (S.focus === x.id) S.focus = ''; if (x.project) prune.add(x.project); return [`${where(x)}: ${x.title}, done ${short(past, now)}`, past]; }
-    return [`${where(x)}: ${x.title}${dueMsg(x, now)}`, day <= now ? day : undefined];
+    return [`${where(x)}: ${x.title}${x.mins ? `, ${hm(x.mins)}` : ''}${dueMsg(x, now)}`, day <= now ? day : undefined];
   };
 
   const work = (parts, pr) => {
@@ -122,14 +126,17 @@ export function readLine(S, line, now, head, prune) {
     const day = box !== false && !when && dead ? dead.date : start, past = day > now ? now : day;
     const note = notes.join(', '), had = S.entries.find(e => e.kind === 'did' && e.itemId === r.id && e.date === day);
     const plans = S.items.filter(x => x.kind === 'todo' && !x.done && x.block === r.block && sameName(x.title, r.title)).sort((a, b) => a.due.localeCompare(b.due));
-    if (box === false || (box === null && day > now)) return had ? [`Already logged: ${r.title}, ${short(day, now)}`] : put({ title: r.title, note, home: () => ({ block: r.block }) }, x => x.block === r.block, () => 'Planned');
-    const fresh = logDid(S, r, past, note, mins), plan = plans.find(x => x.due === day || x.from === day) || (fresh && plans.find(x => (x.from || x.due) <= past));
-    if (plan) S.items = S.items.filter(x => x !== plan); // the plan becomes the record
-    return [fresh ? `Did ${r.title}${note ? `: ${note}` : ''}${mins ? `, ${mins} min` : ''}, ${short(past, now)}` : `Already logged: ${r.title}, ${short(past, now)}`, past];
+    if (box === false || (box === null && day > now)) return had ? [`Already logged: ${r.title}, ${short(day, now)}`] : put({ title: r.title, note, mins: span?.mins, home: () => ({ block: r.block }) }, x => x.block === r.block, () => 'Planned');
+    const plan = plans.find(x => x.due === day || x.from === day), late = plan || plans.find(x => (x.from || x.due) <= past);
+    const was = S.entries.find(e => e.kind === 'did' && e.itemId === r.id && e.date === past)?.mins || 0, seen = S.entries.some(e => e.kind === 'did' && e.itemId === r.id && e.date === past);
+    const mins = span?.mins || (!seen && late?.mins) || 0, fresh = logDid(S, r, past, note, mins, span?.more), gone = fresh ? late : plan; // done as planned: keep the planned time
+    if (gone) S.items = S.items.filter(x => x !== gone); // the plan becomes the record
+    const total = Math.min(1440, span?.more ? was + mins : mins), time = !mins ? '' : was && span?.more ? `, +${hm(mins)}, ${hm(total)} in total` : `, ${hm(total)}${was && was !== total ? ` instead of ${hm(was)}` : ''}`;
+    return [fresh ? `Did ${r.title}${note ? `: ${note}` : ''}${time}, ${short(past, now)}` : `Already logged: ${r.title}${was ? `, ${hm(was)}` : ''}, ${short(past, now)}`, past];
   };
   const list = (b, parts) => {
     const r = parts.length && rhythms(S).find(x => x.block === b.id && sameName(x.title, parts[0])); if (r) return activity(r, parts.slice(1));
-    return put({ title: need(parts.join(' - '), 'title'), home: () => ({ block: b.id }) }, x => x.block === b.id, () => `${b.tab.name} > ${b.title}`);
+    return put({ title: need(parts.join(' - '), 'title'), note: span?.text, home: () => ({ block: b.id }) }, x => x.block === b.id, () => `${b.tab.name} > ${b.title}`);
   };
   // "Fitness > Swim" and "Fitness - Swim" mean the same.
   const split = l => { const [a, ...r] = l; const k = (a || '').split(/\s*>\s*/).filter(Boolean); return [...k, ...r]; };

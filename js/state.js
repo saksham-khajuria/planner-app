@@ -1,7 +1,7 @@
 // The shape of the saved data, the starting tabs, and the check applied to every load and import.
 import { uid, today, isDate, isMonth, isTime, cents, pruneProject, scoreGroups } from './logic.js';
 
-export const VERSION = 8; // 2: activity records name their item as itemId; day view and tracker blocks. 3: daily checklist near the top of the day. 4: Pomodoro count in Work, timer at the end. 5: Money is an expense log, with your own categories. 6: tab order. 7: tasks have steps, activities can have no target. 8: Work opens with Tasks and Projects, and lists simple tasks
+export const VERSION = 9; // 2: activity records name their item as itemId; day view and tracker blocks. 3: daily checklist near the top of the day. 4: Pomodoro count in Work, timer at the end. 5: Money is an expense log, with your own categories. 6: tab order. 7: tasks have steps, activities can have no target. 8: Work opens with Tasks and Projects, and lists simple tasks. 9: a Fun area in Life
 export const COLORS = { amber: '#D98E4A', sage: '#8DA585', rose: '#D9A0A6', coral: '#E58872', peach: '#F0B893', plum: '#A58AA8', slate: '#8A9FB0', sand: '#C9B58E' };
 export const ICONS = ['sun', 'case', 'cal', 'heart', 'coin', 'list', 'star', 'drop', 'book', 'leaf', 'target', 'music'];
 export const GENERAL = ['todo', 'rhythm', 'area', 'tracker', 'counter', 'rating', 'goal', 'events', 'notes'];
@@ -68,6 +68,13 @@ function upgrade8(tabs) {
   if (!work.blocks.some(b => b.type === 'tasks')) work.blocks.unshift(block('tasks', 'Tasks and projects'));
   for (const b of work.blocks) if (b.type === 'projects' && b.title === 'Projects') b.title = 'Simple tasks';
 }
+// Fun joins the areas in Life, with PS5 in it.
+function upgrade9(S) {
+  const life = S.tabs.find(t => t.id === 'life'); if (!life) return;
+  const named = n => x => x.title.trim().toLowerCase() === n; let fun = life.blocks.find(b => b.type === 'area' && named('fun')(b));
+  if (!fun) { const l = life.blocks, i = l.findIndex(b => b.type === 'area' && named('creativity')(b)); l.splice((i < 0 ? l.findLastIndex(b => b.type === 'area') : i) + 1, 0, fun = block('area', 'Fun', { today: true })); }
+  if (!S.items.some(x => x.kind === 'rhythm' && named('ps5')(x))) S.items.push({ id: uid(), kind: 'rhythm', title: 'PS5', block: fun.id, per: 'any', n: 1, from: today() });
+}
 // The bottom bar, left to right. Tabs someone added come after these.
 const BAR = ['work', 'calendar', 'today', 'money', 'life'], place = t => (BAR.indexOf(t.id) + 1 || 9);
 const inOrder = tabs => tabs.sort((a, b) => place(a) - place(b));
@@ -78,7 +85,7 @@ export function starter() {
     { id: 'today', name: 'Today', icon: 'sun', color: 'coral', builtin: true, blocks: [B('summary', 'Day summary'), B('week', 'Week'), B('didrow', NEW.didrow), B('cards', 'Work'), B('due', 'Due'), B('donelist', NEW.donelist), B('schedule', 'Schedule'), B('coming', 'Coming up'), B('grid', NEW.grid), B('notes', 'Notes')] },
     { id: 'work', name: 'Work', icon: 'case', color: 'amber', builtin: true, blocks: [B('tasks', 'Tasks and projects'), B('focus', 'Working on'), B('projects', 'Simple tasks', on), B('pomos', 'Pomodoros'), B('worklog', 'Work log'), B('timer', 'Focus timer')] },
     { id: 'calendar', name: 'Calendar', icon: 'cal', color: 'peach', builtin: true, blocks: [B('calendar', 'Calendar'), B('monthlist', 'This month')] },
-    { id: 'life', name: 'Life', icon: 'heart', color: 'sage', builtin: true, blocks: [B('area', 'Fitness', { ...on, chart: true }), B('area', 'Creativity', on), B('area', 'Chores', on), B('area', 'Admin', on), B('grid', NEW.grid)] },
+    { id: 'life', name: 'Life', icon: 'heart', color: 'sage', builtin: true, blocks: [B('area', 'Fitness', { ...on, chart: true }), B('area', 'Creativity', on), B('area', 'Fun', on), B('area', 'Chores', on), B('area', 'Admin', on), B('grid', NEW.grid)] },
     { id: 'money', name: 'Money', icon: 'coin', color: 'slate', builtin: true, blocks: [B('expenses', 'Expenses'), B('spending', 'By category')] },
   ]);
 }
@@ -106,7 +113,7 @@ const date = v => (isDate(v) ? v : '');
 const int = (v, lo, hi, d) => Math.round(num(v, lo, hi, d));
 
 const ITEM = {
-  todo: x => ({ block: str(x.block), ...(x.project !== undefined ? { project: str(x.project) } : {}), due: date(x.due), ...(date(x.from) ? { from: x.from } : {}), pri: int(x.pri, 0, 3, 0), done: date(x.done), note: str(x.note, 2000), top: date(x.top), topAt: num(x.topAt, 0, 1e15, 0), ...(x.was ? { was: str(x.was, 300) } : {}), ...(arr(x.subs).length ? { subs: arr(x.subs).map(s => ({ id: str(s.id, 80) || uid(), title: str(s.title, 300) || 'Untitled', done: date(s.done) })) } : {}) }),
+  todo: x => ({ block: str(x.block), ...(x.project !== undefined ? { project: str(x.project) } : {}), due: date(x.due), ...(date(x.from) ? { from: x.from } : {}), ...(int(x.mins, 0, 1440, 0) ? { mins: int(x.mins, 0, 1440, 0) } : {}), pri: int(x.pri, 0, 3, 0), done: date(x.done), note: str(x.note, 2000), top: date(x.top), topAt: num(x.topAt, 0, 1e15, 0), ...(x.was ? { was: str(x.was, 300) } : {}), ...(arr(x.subs).length ? { subs: arr(x.subs).map(s => ({ id: str(s.id, 80) || uid(), title: str(s.title, 300) || 'Untitled', done: date(s.done) })) } : {}) }),
   rhythm: x => { const per = ['any', 'week', 'month', 'days'].includes(x.per) ? x.per : 'week'; return { block: str(x.block), per, n: int(x.n, 1, { any: 1, week: 7, month: 28, days: 365 }[per], 1), from: date(x.from) }; },
   event: x => (date(x.date) ? { block: str(x.block), date: x.date, time: isTime(x.time) ? x.time : '', cat: x.cat === 'work' ? 'work' : 'personal', done: date(x.done), note: str(x.note, 2000) } : null),
   goal: x => ({ block: str(x.block), date: date(x.date), ms: arr(x.ms).map(m => ({ id: str(m.id) || uid(), title: str(m.title, 300), done: !!m.done })) }),
@@ -151,6 +158,7 @@ export function tidy(raw) {
   });
   S.tabs = tabs;
   S.items = clean(raw.items, ITEM, x => (x.kind === 'note' ? {} : { title: str(x.title, 300) || 'Untitled' }));
+  if (!(raw.v >= 9)) upgrade9(S);
   S.entries = clean(raw.entries, ENTRY, x => ({ date: date(x.date) || today() }));
   for (const [k, v] of Object.entries(obj(raw.days))) if (isDate(k) && v && typeof v === 'object') {
     S.days[k] = {};

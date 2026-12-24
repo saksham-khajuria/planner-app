@@ -1,8 +1,8 @@
 import { S } from '../db.js';
 import { html, A, F, BLOCKS, PAGES, card, check, tile, plural, ib, icon, empty, addForm, commit, undoable, since, form, edit, item, add, ui, md, short, close, render as redraw } from '../ui.js';
 import { bars } from '../charts.js';
-import { today, didDates, nextDue, rhythmText, weekOf, perWeek, tally, weekStart, daysBetween, pct, uid, makeActivity } from '../logic.js';
-import { todoList, actDay, newTodo } from './todo.js';
+import { today, didDates, nextDue, rhythmText, weekOf, perWeek, tally, weekStart, daysBetween, pct, uid, makeActivity, hm, timeOn } from '../logic.js';
+import { todoList, actDay, newTodo, timeFields, readTime } from './todo.js';
 
 const did = id => S.entries.filter(e => e.kind === 'did' && e.itemId === id);
 const latest = id => did(id).sort((a, b) => a.date.localeCompare(b.date)).pop();
@@ -10,17 +10,17 @@ function rhythmRow(r) {
   const dates = didDates(S, r.id), last = latest(r.id), due = nextDue(r, dates), now = today();
   const next = r.per === 'any' ? '' : due === null || due <= now ? ' · due now' : ` · next ${md(due)}`;
   const t = tally(r, dates, weekStart(ui.sel));
-  return html`<li class="row">${ui.sel > now ? html`<span class="ck" style="opacity:.35"></span>` : check(dates.includes(ui.sel), 'did', r.id, r.title)}<button class="t" data-a="editRhythm" data-x="${r.id}">${r.title}<small>${rhythmText(r)}${next}</small>${last ? html`<small>Last ${md(last.date)}${last.note ? `: ${last.note}` : ''}${last.mins ? ` (${last.mins} min)` : ''}</small>` : ''}</button><span class="mut sm num">${t.of ? `${t.n}/${t.of}` : t.n}</span>${last ? ib('pen', `Note for ${r.title}`, 'didNote', last.id) : ''}</li>`;
+  return html`<li class="row">${ui.sel > now ? html`<span class="ck" style="opacity:.35"></span>` : check(dates.includes(ui.sel), 'did', r.id, r.title)}<button class="t" data-a="editRhythm" data-x="${r.id}">${r.title}<small>${rhythmText(r)}${next}</small>${last ? html`<small>Last ${md(last.date)}${last.note ? `: ${last.note}` : ''}${last.mins ? ` (${hm(last.mins)})` : ''}</small>` : ''}</button><span class="mut sm num">${t.of ? `${t.n}/${t.of}` : t.n}</span>${last ? ib('pen', `Note for ${r.title}`, 'didNote', last.id) : ''}</li>`;
 }
 function toggle(id, d) {
   const old = did(id).filter(e => e.date === d);
   const name = item(id).title, on = d === today() ? '' : ` on ${md(d)}`;
   if (old.length) return undoable(`${name}${on}: removed`, () => { S.entries = S.entries.filter(e => !old.includes(e)); }, since(d));
   const e = { id: uid(), kind: 'did', itemId: id, date: d, note: '', mins: 0 };
-  undoable(`${name}${on}: done`, () => { S.entries.push(e); }, since(d), ['Add note', () => A.didNote(e.id)]);
+  undoable(`${name}${on}: done`, () => { S.entries.push(e); }, since(d), ['Add time or note', () => A.didNote(e.id)]);
 }
 A.did = id => toggle(id, actDay());
-A.didNote = id => { const e = S.entries.find(x => x.id === id); if (!e) return; edit(`${item(e.itemId).title}, ${short(e.date)}`, [{ name: 'note', label: 'What did you do?', value: e.note }, { name: 'mins', label: 'Minutes (optional)', type: 'number', min: 0, max: 1440, value: e.mins || '' }], v => { e.note = v.note; e.mins = Math.min(1440, Math.max(0, Math.round(+v.mins || 0))); commit(e.date); }); };
+A.didNote = id => { const e = S.entries.find(x => x.id === id); if (!e) return; edit(`${item(e.itemId).title}, ${short(e.date)}`, [{ name: 'note', label: 'What did you do?', value: e.note }, ...timeFields(e.mins)], v => { e.note = v.note; e.mins = readTime(v); commit(e.date); }); };
 const per = [['any', 'No target, just track it'], ['day', 'Every day'], ['week', 'times a week'], ['month', 'times a month'], ['days', 'days apart']];
 const rhythmFields = r => [{ name: 'title', label: 'Activity', value: r?.title, required: true }, { name: 'per', label: 'Target', type: 'select', value: !r ? 'any' : r.per === 'days' && r.n === 1 ? 'day' : r.per, options: per }, { name: 'n', label: 'How many', type: 'number', min: 1, max: 365, value: r?.n ?? 3, required: true }];
 const read = v => (v.per === 'day' ? { title: v.title, per: 'days', n: 1 } : { title: v.title, per: v.per, n: v.per === 'any' ? 1 : Math.max(1, Math.min({ week: 7, month: 28, days: 365 }[v.per], Math.round(+v.n) || 1)) });
@@ -42,8 +42,8 @@ function stats(b, rs) {
   const es = logs(rs); if (!es.length) return '';
   const week = weekOf(ui.sel), inWeek = es.filter(e => week.includes(e.date)), mins = inWeek.reduce((a, e) => a + e.mins, 0), weekly = rs.filter(r => r.per === 'week'), goal = weekly.reduce((a, r) => a + r.n, 0);
   const got = weekly.reduce((a, r) => a + Math.min(r.n, new Set(inWeek.filter(e => e.itemId === r.id).map(e => e.date)).size), 0);
-  return html`${mins || goal ? html`<div class="stats">${mins ? html`<div><span class="lab">Minutes this week</span><div class="big num">${mins}</div></div>` : ''}${goal ? html`<div><span class="lab">Week's goal</span><div class="big num">${pct(got, goal)}%</div></div>` : ''}</div>` : ''}
-    <h3>Per week</h3>${bars(perWeek(es, ui.sel, 8).map((w, i) => ({ n: w.n, label: `${+w.from.slice(5, 7)}/${+w.from.slice(8)}`, on: i === 7 })), `${b.title} per week`)}`;
+  return html`${mins || goal ? html`<div class="stats">${mins ? html`<div><span class="lab">Time this week</span><div class="big num">${hm(mins)}</div></div>` : ''}${goal ? html`<div><span class="lab">Week's goal</span><div class="big num">${pct(got, goal)}%</div></div>` : ''}</div>` : ''}
+    <h3>Times per week</h3>${bars(perWeek(es, ui.sel, 8).map((w, i) => ({ n: w.n, label: `${+w.from.slice(5, 7)}/${+w.from.slice(8)}`, on: i === 7 })), `${b.title} per week`)}`;
 }
 BLOCKS.rhythm = { name: 'Rhythm', desc: 'Things you repeat, like 3 times a week', render: b => {
   const rs = inBlock(b);
@@ -52,8 +52,8 @@ BLOCKS.rhythm = { name: 'Rhythm', desc: 'Things you repeat, like 3 times a week'
 
 /* an area, such as Fitness: a tile on the tab, and a page with its trackers and to-dos */
 BLOCKS.area = { name: 'Area', desc: 'A tile that opens activities and to-dos', render: b => {
-  const rs = inBlock(b), week = weekOf(ui.sel), n = r => new Set(did(r.id).map(e => e.date).filter(d => week.includes(d))).size, l = rs.filter(n), open = S.items.filter(x => x.kind === 'todo' && x.block === b.id && !x.done).length;
-  return tile(`area|${b.id}`, b.title, l.length ? `${l.map(r => `${r.title} ${n(r)}×`).join(', ')} this week` : rs.length ? 'Nothing yet this week' : open ? `${plural(open, 'to-do')} open` : 'Tap to add something');
+  const rs = inBlock(b), week = weekOf(ui.sel), n = r => new Set(did(r.id).map(e => e.date).filter(d => week.includes(d))).size, l = rs.filter(n), time = timeOn(S, new Set(rs.map(r => r.id)), week), open = S.items.filter(x => x.kind === 'todo' && x.block === b.id && !x.done).length;
+  return tile(`area|${b.id}`, b.title, l.length ? `${l.map(r => `${r.title} ${time.has(r.id) ? hm(time.get(r.id)) : `${n(r)}×`}`).join(', ')} this week` : rs.length ? 'Nothing yet this week' : open ? `${plural(open, 'to-do')} open` : 'Tap to add something');
 } };
 PAGES.area = id => {
   const t = S.tabs.find(k => k.blocks.some(b => b.id === id)), b = t?.blocks.find(k => k.id === id); if (!b) return;

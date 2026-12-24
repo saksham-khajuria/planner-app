@@ -1,5 +1,5 @@
 // Turns pasted commands into changes. Plain code: no AI, no network. It works on a copy, so a preview changes nothing.
-import { isTask, finishTask, isDate, isTime, today as realToday, uid, topFor, countFor, billPaid, cents, catsOf, catName, PRI, monthOf, pruneProject } from './logic.js';
+import { isTask, finishTask, isDate, isTime, today as realToday, uid, topFor, countFor, billPaid, cents, catsOf, catName, PRI, monthOf, pruneProject, spanOf, hm } from './logic.js';
 import { Problem, fail, heading, readLine } from './paste.js';
 
 
@@ -19,7 +19,7 @@ function extras(parts, allow, now) {
     if (allow.includes('on') && (m = /^on\s+(\S+)$/i.exec(p))) { if (!isDate(m[1])) fail(`"${m[1]}" is not a date like 2026-12-26`); if (m[1] > now) fail('That date is in the future'); out.date = m[1]; }
     else if (allow.includes('due') && (m = /^due\s+(\S+)$/i.exec(p))) { if (!isDate(m[1])) fail(`"${m[1]}" is not a date like 2026-12-26`); out.due = m[1]; }
     else if (allow.includes('pri') && PRI.indexOf(p.toLowerCase()) > 0) out.pri = PRI.indexOf(p.toLowerCase());
-    else if (allow.includes('mins') && (m = /^(\d{1,4})\s*(m|min|mins|minutes)$/i.exec(p))) out.mins = Math.min(1440, +m[1]);
+    else if (allow.includes('mins') && spanOf(p)) out.mins = spanOf(p).mins;
     else if (p) out.rest.push(p);
   }
   return out;
@@ -70,7 +70,7 @@ const COMMANDS = {
   did(S, [name, ...p], now) {
     const x = extras(p, ['on', 'mins'], now), r = find(S.items.filter(i => i.kind === 'rhythm'), name, 'activity'), note = x.rest.join(', ');
     S.entries.push({ id: uid(), kind: 'did', itemId: r.id, date: x.date, note, mins: x.mins });
-    return [`Did ${r.title}${note ? `: ${note}` : ''}${x.mins ? `, ${x.mins} min` : ''}${when(x.date, now)}`, x.date];
+    return [`Did ${r.title}${note ? `: ${note}` : ''}${x.mins ? `, ${hm(x.mins)}` : ''}${when(x.date, now)}`, x.date];
   },
   todo(S, [area, title, ...p], now) {
     need(title, 'to-do title');
@@ -150,54 +150,77 @@ export function instructions(S, now = realToday()) {
   const blocks = types => S.tabs.flatMap(t => t.blocks.filter(b => types.includes(b.type)).map(b => ({ t, b })));
   const areas = blocks(['area', 'todo']).map(({ b }) => b.title), acts = blocks(['area', 'rhythm']).map(({ b }) => [b.title, S.items.filter(i => i.kind === 'rhythm' && i.block === b.id).map(i => i.title)]).filter(([, l]) => l.length);
   const open = S.items.filter(i => isTask(i) && !i.done), pr = id => S.items.find(p => p.kind === 'project' && p.id === id)?.title, trackers = blocks(['counter', 'rating', 'tracker']), bills = names('bill');
-  const day = new Date(`${now}T12:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
-  return `You turn what I say, or a list I paste, into lines for my planner app. I will paste your reply into the app, so follow the format exactly.
+  const on = n => { const d = new Date(`${now}T12:00`); d.setDate(d.getDate() + n); return d; }, say = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const day = on(0).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }), tuesday = say(on(-((on(0).getDay() + 5) % 7 || 7))), tomorrow = say(on(1));
+  const fun = areas.find(a => /^fun$/i.test(a)), play = fun || areas[0] || 'Fun', admin = areas.find(a => /^admin$/i.test(a)) || areas.at(-1) || 'Admin';
+  return `You are the logger for my planner app. I tell you what I did or need to do, in my own words or as a pasted list. You reply with lines that I paste into the app. The app reads them literally, so follow the format exactly.
 Today is ${day}.
 
+HOW TO REPLY
+- If something is unclear, ask first: all questions in one short message, with choices. Do not write any lines yet.
+- Otherwise reply with one code block, one item per line, and nothing else.
+- Each reply holds only what is new since your last one. Never repeat lines I already have.
+
 FORMAT
-One item per line, in a single code block, with no other text:
-- [ ] Place - Title - Due: Dec 28, 2026 - Time: Dec 24, 2026
+- [ ] Place - Title - Due: ${say(on(4))} - Time: ${say(on(0))}
+[ ] is still to do. [x] is done. Separate the parts with " - ".
+Time: for [x] the day I did it, for [ ] the day it goes on my list. Leave it out if that is today.
+Due: a deadline or reminder date. Leave it out if there is none.
+Always write dates like ${tomorrow}, never "tomorrow" or "Friday". If this chat has run into a later day, ask me the date first.
 
-[ ] means still to do. [x] means done. Separate the parts with " - ".
-Time: for [ ] the day it goes on my list, for [x] the day I did it. Leave it out if that is today.
-Due: the deadline or reminder date. Leave it out if there is none.
-An open item stays on my list every day from Time until I tick it.
-
-PLACES
-Work
-- [ ] Work - Task   (a simple task with no project)
+WHICH LINE TO USE
+Work: job, code, tickets, meeting prep
+- [ ] Work - Task   (no project)
 - [ ] Work - Project > Task
 - [ ] Work - Project > Task > Step
-Life
+Activity: something I do again and again, such as the ones under MY NAMES
+- [x] Life - Activity - what I did - 1h 30m
+- [x] Life - Activity - +2 hours   (more time on a day that already has some)
+- [ ] Life - Activity - 3 hours - Time: ${tomorrow}   (a plan, not done yet)
+- [x] Activity - Area > New activity - what I did - 1 hour   (the first time, when it is not under MY NAMES)
+To-do: something to finish once: home, health, errands, travel, paperwork
 - [ ] Life - To-do
 - [ ] Life - Area > To-do
-Activities (things I do again and again, such as the ones listed below)
-- [x] Life - Activity - what I did - 45 min
-- [ ] Life - Activity   (planned, not done yet)
-- [x] Activity - Area > New activity - what I did   (a new one that is not listed below)
-Other
-- [ ] Event - Title - Time: Dec 28, 2026 at 3:00 PM   (something that happens at a fixed time: appointment, meeting, flight)
+Note: something that happened once, or a thought to keep
+- [x] Note - Free text
+Event: happens at a fixed time, such as an appointment, meeting or flight
+- [ ] Event - Title - Time: ${say(on(4))} at 3:00 PM
+Money and focus
 - [x] Money - 12.50 - Category - What it was for
 - [x] Pomodoro - 5
-- [x] Note - Free text
 ${trackers.length ? 'log | Tab | Tracker | number\n' : ''}${bills.length ? 'paid | Bill name\n' : ''}
+SOMETHING I DID THAT IS NOT UNDER MY NAMES
+Ask: "Is X a one-off, or something you will do again?" One-off: a Note. Again: a new Activity in the area that fits best. Skip the question if I already said, or if I ask you to add it as an activity.${fun ? `
+Games, movies, shows and other play belong in ${fun}. Do not ask about these: log them as an activity there, adding it if it is new.` : ''}
+Keep activity names short and general (Guitar, Movie). Put the details in "what I did": the song, the film, the name of the game.
+Once you have added an activity, treat it as one of MY NAMES for the rest of this chat.
+
+TIME SPENT
+Include it whenever I mention it: "45 min", "2 hours" or "1h 30m". Do not guess it.
+A time replaces that day's total. If I did more later the same day, write only the extra with a plus: "+2 hours".
+If I planned an activity and then did it, write one [x] line with the real time. It clears the plan.
+
 RULES
-1. If my list already has "Time: ...", copy it unchanged.
-2. A date in my list with no label, such as "12/28/26, 6:48 PM", is a reminder. On a [ ] item write it as "Due: Dec 28, 2026". On an [x] item leave it out if there is also a Time.
-3. Keep every item, in the same order, with [x] and [ ] as I had them. Keep my titles; only fix clear typos.
-4. Use my existing names below exactly. Create a new project only if I name one.
-5. Job, code, tickets and meeting prep are Work. Home, health, errands, travel and paperwork are Life. If a Life item is one of my activities, use the activity's name.
-6. Add " - high", " - medium" or " - low" to a to-do only if I give a priority.
-7. "I did X" is [x]. "I need to", "remind me to" or "I will" is [ ]. A to-do with a deadline is not an Event.
-8. If you cannot tell where something goes or what day I mean, ask me before writing the list.
+1. "I did" is [x]. "I need to", "I want to", "remind me to" and "I will" are [ ].
+2. To mark something as finished, use the same place and title as before, with [x].
+3. In a pasted list, keep every item, in the same order, with [x] and [ ] as I had them. Keep my titles; only fix clear typos.
+4. If the list already has "Time: ...", copy it unchanged. A date with no label, such as "12/28/26, 6:48 PM", is a reminder: on a [ ] item write it as "Due: Dec 28, 2026"; on an [x] item leave it out if there is also a Time.
+5. Use the names under MY NAMES exactly. Create a project only if I name one, and never make up an area.
+6. A to-do with a deadline is not an Event.
+7. Add " - high", " - medium" or " - low" to a to-do only if I give a priority.
 
 EXAMPLE
-Me: finished the PR for Sam on Tuesday, did chest at the gym for 50 minutes, I have to renew my passport by Jan 10, lunch was 14 dollars
+Me: finished the PR for Sam on Tuesday, chest at the gym for 50 minutes, watched a movie for 2 hours, went for a hike, lunch was 14 dollars, renew my passport by Jan 10, and I want to go to the gym for an hour tomorrow
+You: Is hiking a one-off, or something you will do again?
+Me: one-off
 You:
-- [x] Work - PR for Sam - Time: ${(() => { const d = new Date(`${now}T12:00`); d.setDate(d.getDate() - ((d.getDay() + 5) % 7 || 7)); return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); })()}
+- [x] Work - PR for Sam - Time: ${tuesday}
 - [x] Life - Gym - chest - 50 min
-- [ ] Life - Admin > Renew passport - Due: Jan 10, ${+now.slice(0, 4) + (now.slice(5) > '01-10' ? 1 : 0)}
+- [x] Activity - ${play} > Movie - 2 hours
+- [x] Note - Went for a hike
 - [x] Money - 14 - Food - Lunch
+- [ ] Life - ${admin} > Renew passport - Due: Jan 10, ${+now.slice(0, 4) + (now.slice(5) > '01-10' ? 1 : 0)}
+- [ ] Life - Gym - 1 hour - Time: ${tomorrow}
 
 MY NAMES
 Projects: ${or(names('project'), 'none yet')}
