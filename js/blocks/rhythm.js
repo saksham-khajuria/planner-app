@@ -1,8 +1,8 @@
 import { S } from '../db.js';
 import { lookFor, areaColor, html, A, F, BLOCKS, PAGES, card, check, tile, plural, ib, icon, empty, addForm, commit, undoable, since, form, edit, item, add, ui, md, short, close, render as redraw } from '../ui.js';
 import { bars } from '../charts.js';
-import { today, didDates, nextDue, rhythmText, weekOf, perWeek, tally, weekStart, daysBetween, pct, uid, makeActivity, hm, timeOn, costId } from '../logic.js';
-import { todoList, actDay, newTodo, timeFields, readTime, costFields, readCost } from './todo.js';
+import { today, didDates, nextDue, rhythmText, weekOf, perWeek, tally, weekStart, daysBetween, pct, uid, makeActivity, hm, timeOn, costId, amountText, askOf } from '../logic.js';
+import { todoList, actDay, newTodo, timeFields, readTime, costFields, readCost, askFields, readAsk } from './todo.js';
 
 const did = id => S.entries.filter(e => e.kind === 'did' && e.itemId === id);
 const latest = id => did(id).sort((a, b) => a.date.localeCompare(b.date)).pop();
@@ -10,7 +10,7 @@ function rhythmRow(r) {
   const dates = didDates(S, r.id), last = latest(r.id), due = nextDue(r, dates), now = today();
   const next = r.per === 'any' ? '' : due === null || due <= now ? ' · due now' : ` · next ${md(due)}`;
   const t = tally(r, dates, weekStart(ui.sel));
-  return html`<li class="row">${ui.sel > now ? html`<span class="ck" style="opacity:.35"></span>` : check(dates.includes(ui.sel), 'did', r.id, r.title)}<button class="t" data-a="editRhythm" data-x="${r.id}">${r.title}<small>${rhythmText(r)}${next}</small>${last ? html`<small>Last ${md(last.date)}${last.note ? `: ${last.note}` : ''}${last.mins ? ` (${hm(last.mins)})` : ''}</small>` : ''}</button><span class="mut sm num">${t.of ? `${t.n}/${t.of}` : t.n}</span>${last ? ib('pen', `Note for ${r.title}`, 'didNote', last.id) : ''}</li>`;
+  return html`<li class="row">${ui.sel > now ? html`<span class="ck" style="opacity:.35"></span>` : check(dates.includes(ui.sel), 'did', r.id, r.title)}<button class="t" data-a="editRhythm" data-x="${r.id}">${r.title}<small>${rhythmText(r)}${next}</small>${last ? html`<small>Last ${md(last.date)}${last.note ? `: ${last.note}` : ''}${amountText(r, last) ? ` (${amountText(r, last)})` : ''}</small>` : ''}</button><span class="mut sm num">${t.of ? `${t.n}/${t.of}` : t.n}</span>${last ? ib('pen', `Note for ${r.title}`, 'didNote', last.id) : ''}</li>`;
 }
 function toggle(id, d) {
   const old = did(id).filter(e => e.date === d);
@@ -20,12 +20,12 @@ function toggle(id, d) {
   undoable(`${name}${on}: done`, () => { S.entries.push(e); }, since(d), ['Add details', () => A.didNote(e.id)]);
 }
 A.did = id => { ui.justDid = id; toggle(id, actDay()); };
-A.didNote = id => { const e = S.entries.find(x => x.id === id); if (!e) return; edit(`${item(e.itemId).title}, ${short(e.date)}`, [{ name: 'note', label: 'What did you do?', type: 'area', value: e.note }, ...timeFields(e.mins), ...costFields(e)], v => { e.note = v.note; e.mins = readTime(v); readCost(e, v); commit(e.date); }); };
+A.didNote = id => { const e = S.entries.find(x => x.id === id); if (!e) return; const r = item(e.itemId), count = askOf(r) === 'count' || e.n; edit(`${r.title}, ${short(e.date)}`, [...(count ? [{ name: 'n', label: `How many ${r.unit || 'times'}`, type: 'number', min: 0, max: 1e6, value: e.n || '' }] : []), { name: 'note', label: 'What did you do?', type: 'area', value: e.note }, ...timeFields(e.mins), ...costFields(e)], v => { e.note = v.note; e.mins = readTime(v); if (count) { if (+v.n >= 1) e.n = Math.round(+v.n); else delete e.n; } readCost(e, v); commit(e.date); }); };
 const per = [['any', 'No target, just track it'], ['day', 'Every day'], ['week', 'times a week'], ['month', 'times a month'], ['days', 'days apart']];
-const rhythmFields = r => [{ name: 'title', label: 'Activity', value: r?.title, required: true }, { name: 'per', label: 'Target', type: 'select', value: !r ? 'any' : r.per === 'days' && r.n === 1 ? 'day' : r.per, options: per }, { name: 'n', label: 'How many', type: 'number', min: 1, max: 365, value: r?.n ?? 3, required: true }];
+const rhythmFields = r => [{ name: 'title', label: 'Activity', value: r?.title, required: true }, { name: 'per', label: 'Target', type: 'select', value: !r ? 'any' : r.per === 'days' && r.n === 1 ? 'day' : r.per, options: per }, { name: 'n', label: 'How many', type: 'number', min: 1, max: 365, value: r?.n ?? 3, required: true }, ...askFields(r)];
 const read = v => (v.per === 'day' ? { title: v.title, per: 'days', n: 1 } : { title: v.title, per: v.per, n: v.per === 'any' ? 1 : Math.max(1, Math.min({ week: 7, month: 28, days: 365 }[v.per], Math.round(+v.n) || 1)) });
-const areas = () => S.tabs.flatMap(t => t.blocks.filter(b => ['area', 'rhythm'].includes(b.type)).map(b => [b.id, `${t.name}: ${b.title}`]));
-A.newRhythm = block => form('New activity', [...rhythmFields(), ...(block ? [] : [{ name: 'home', label: 'Area', type: 'select', options: areas() }])], v => { if (!v.title) return false; add({ kind: 'rhythm', block: block || v.home, from: today(), ...read(v) }); commit(); });
+export const areas = () => S.tabs.flatMap(t => t.blocks.filter(b => ['area', 'rhythm'].includes(b.type)).map(b => [b.id, `${t.name}: ${b.title}`]));
+A.newRhythm = block => form('New activity', [...rhythmFields(), ...(block ? [] : [{ name: 'home', label: 'Area', type: 'select', options: areas() }])], v => { if (!v.title) return false; readAsk(add({ kind: 'rhythm', block: block || v.home, from: today(), ...read(v) }), v); commit(); });
 // The box at the foot of an area: an activity unless "One time" is chosen.
 A.areaKind = x => { const [id, k] = x.split('|'); ui['once' + id] = k === 'once'; redraw(); };
 F.area = (v, id) => {
@@ -34,7 +34,7 @@ F.area = (v, id) => {
   return true;
 };
 A.daily = id => { close(); const x = item(id); undoable(`${x.title}: now tracked by day`, () => makeActivity(S, id, today()), since(x.done || today())); };
-A.editRhythm = id => { const r = item(id); edit('Edit activity', rhythmFields(r), v => { if (!v.title) return false; Object.assign(r, read(v)); commit(); }, { del: () => undoable('Activity deleted', () => { S.items = S.items.filter(i => i !== r); S.entries = S.entries.filter(e => e.itemId !== id); }) }); };
+A.editRhythm = (id, then) => { const r = item(id); edit('Edit activity', rhythmFields(r), v => { if (!v.title) return false; Object.assign(r, read(v)); readAsk(r, v); commit(); }, { then: typeof then === 'function' ? then : null, del: () => undoable('Activity deleted', () => { S.items = S.items.filter(i => i !== r); S.entries = S.entries.filter(e => e.itemId !== id); }) }); };
 
 const inBlock = b => S.items.filter(x => x.kind === 'rhythm' && x.block === b.id);
 const logs = rs => { const ids = new Set(rs.map(r => r.id)); return S.entries.filter(e => e.kind === 'did' && ids.has(e.itemId)); };

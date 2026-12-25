@@ -21,6 +21,7 @@ npm run stamp                 # run before every push: updates the offline file 
 - The selected date is one shared value, `ui.sel`; every tab reads it and can open the day view with `openDay`.
 - Activity history is stored as records (`itemId`, `date`, optional `note`). Last done, next due and the tracker are worked out from them.
 - Work is project > task > steps. A step stores the date it was done, so each day's share of a task is worked out from the steps. Finishing a project's last task removes the project; finished tasks keep its name.
+- Quick log (`js/blocks/quick.js`) shows the activities done most lately until someone changes it. Then each activity's `ql` is its place, and 0 keeps it off. `ask` is what a tile asks for: minutes (nothing saved), `count` of a `unit`, kept as `n` on the record, or `none`.
 - Weeks run Sunday to Saturday. An activity with no target is never due and only adds to a day.
 - Each block has up to three sizes: `S` is a square drawn by `js/blocks/small.js` (a new block type needs an entry there), `M` is the full block cut to its first rows, `L` is all of it. Which ones fit a type, and the column rules, are at the end of `js/logic.js`. `js/arrange.js` does the dragging. The phone keeps `size` and the order of `blocks`; the laptop keeps `wsize` and `tab.wide`.
 - A price on something done is an expense with the id `cost-` plus the id of what it was for, kept in step by `logCost`.

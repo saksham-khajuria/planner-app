@@ -126,7 +126,7 @@ test('version 1 data upgrades without losing anything', () => {
   old.tabs[0].blocks = T(['summary', 'week', 'cards', 'due', 'schedule', 'coming', 'notes']); old.tabs[2].blocks = old.tabs[2].blocks.slice(0, -3);
   old.entries = [{ id: 'd', kind: 'did', date: '2026-12-28', ref: 'gym', note: 'legs', mins: 45 }];
   old.items = [{ id: 'gym', kind: 'rhythm', title: 'Gym', per: 'week', n: 3, block: areas(old)[0].id, from: '2026-12-24' }];
-  const S = tidy(old); eq(S.v, 15); eq(S.entries[0].itemId, 'gym'); eq(L.didDates(S, 'gym'), ['2026-12-28']);
+  const S = tidy(old); eq(S.v, 16); eq(S.entries[0].itemId, 'gym'); eq(L.didDates(S, 'gym'), ['2026-12-28']);
   eq(S.tabs[0].blocks.map(b => b.type), DAY);
   eq([S.tabs[0].blocks[1].id, S.tabs[2].blocks.at(-1).type, S.tabs[2].blocks.length], ['week1', 'lists', 8]); eq(tidy(S), S);
   old.tabs[0].blocks = T(['notes', 'due', 'summary']); eq(tidy(old).tabs[0].blocks.slice(0, 3).map(b => b.type), ['notes', 'due', 'summary']);

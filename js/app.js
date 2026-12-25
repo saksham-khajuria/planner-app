@@ -3,7 +3,7 @@ import { html, $, A, F, ui, ib, icon, onRender, render, toast, values, commit, c
 import { today, addDays, monthOf, settleTimer } from './logic.js';
 import { tabRow, tabView, current, C } from './tabs.js';
 import { backupDue, saveSettings } from './more.js';
-import './blocks/todo.js'; import './blocks/rhythm.js'; import './blocks/trackers.js'; import './blocks/general.js';
+import './blocks/todo.js'; import './blocks/rhythm.js'; import './blocks/quick.js'; import './blocks/trackers.js'; import './blocks/general.js';
 import { tick, again } from './blocks/work.js';
 import { canSync, startSync, syncNotice, syncText } from './cloud.js';
 import { chips, roll } from './climb.js';

@@ -24,7 +24,7 @@ const PATHS = {
 };
 export const icon = n => html`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[n] || PATHS.list}"/></svg>`;
 // A picture that fits an activity's name, so it can be found without reading.
-const LOOKS = [[/gym|\blift|weights?|workout|strength|push|pull|legs/, 'gym'], [/\brun|walk|jog|cardio|steps|football|cricket|swim|cycl|\bsport|ball\b|tennis|fitness/, 'run'], [/ps\s?\d|xbox|gam(e|ing)|play|fun/, 'game'], [/read|book|study|learn|course|journal/, 'book'], [/cook|meal|food|dinner|lunch|breakfast|\beat/, 'cook'], [/clean|laundry|dish|chore|vacuum|tidy|trash|wash/, 'clean'], [/draw|paint|design|\bart\b|creativ|sketch|photo|craft/, 'brush'], [/movie|film|show|\btv\b|video|youtube|watch|edit/, 'film'], [/call|phone|family|friend|mom|dad/, 'call'], [/sleep|\bnap|\brest\b|\bbed/, 'moon'], [/shop|grocer|errand/, 'bag'], [/music|guitar|piano|sing/, 'music'], [/water|drink|shower|skin/, 'drop'], [/meditat|yoga|breath|stretch|therapy|garden/, 'leaf'], [/write|writing|email|admin|paper|\bform/, 'pen'], [/money|bill|bank|budget|tax/, 'coin']];
+const LOOKS = [[/gym|\blift|weights?|workout|strength|push|pull|legs/, 'gym'], [/\brun|walk|jog|cardio|steps|football|cricket|swim|cycl|\bsport|ball\b|tennis|fitness/, 'run'], [/ps\s?\d|xbox|gam(e|ing)|play|fun/, 'game'], [/read|book|study|learn|course|journal/, 'book'], [/cook|meal|food|dinner|lunch|breakfast|\beat/, 'cook'], [/clean|laundry|dish|chore|vacuum|tidy|trash|wash/, 'clean'], [/draw|paint|design|\bart\b|creativ|sketch|photo|craft/, 'brush'], [/movie|film|show|\btv\b|video|youtube|watch|\bedit/, 'film'], [/call|phone|family|friend|mom|dad/, 'call'], [/sleep|\bnap|\brest\b|\bbed/, 'moon'], [/shop|grocer|errand/, 'bag'], [/music|guitar|piano|sing/, 'music'], [/water|drink|shower|skin/, 'drop'], [/meditat|yoga|breath|stretch|therapy|garden/, 'leaf'], [/write|writing|email|admin|paper|\bform/, 'pen'], [/money|bill|bank|budget|tax/, 'coin']];
 export const lookFor = (...names) => { for (const n of names) { const hit = LOOKS.find(([k]) => k.test(String(n).toLowerCase())); if (hit) return hit[1]; } return 'star'; };
 // Each area of life keeps its own colour everywhere.
 const HUES = ['coral', 'plum', 'slate', 'rose', 'sage', 'peach', 'amber', 'sand'];
@@ -77,16 +77,16 @@ export function undoable(msg, fn, dates = [], also) {
 }
 
 /* ---------- dialogs ---------- */
-let onSubmit = null, live = null, wait; // live: an edit form that saves while you type
+let onSubmit = null, live = null, back = null, wait; // live: an edit form that saves while you type
 const dlg = () => $('#dlg');
 export function show(title, body) {
-  const d = dlg(); flush(); onSubmit = live = null;
+  const d = dlg(); flush(); onSubmit = live = back = null;
   d.innerHTML = html`<div class="ch"><h2 id="dlg-title">${title}</h2>${ib('x', 'Close', 'close')}</div>${body}`;
   if (!d.open) d.showModal(); d.scrollTop = 0;
 }
 export const flush = () => { if (!wait) return; clearTimeout(wait); wait = 0; const f = $('#dlg form'); if (live && f) live(values(f)); };
 export const typed = () => { if (!live) return; clearTimeout(wait); wait = setTimeout(flush, 350); };
-export const close = () => { flush(); onSubmit = live = null; if (dlg().open) dlg().close(); };
+export const close = () => { flush(); onSubmit = live = back = null; if (dlg().open) dlg().close(); };
 A.close = close;
 const field = f => {
   if (f.type === 'check') return html`<label class="chk"><input type="checkbox" name="${f.name}" ${f.value ? html`checked` : ''}>${f.label}</label>`;
@@ -97,14 +97,14 @@ const field = f => {
   return html`<label>${f.label}<input class="fi" name="${f.name}" type="${f.type || 'text'}" value="${f.value ?? ''}" ${f.required ? html`required` : ''} ${f.min !== undefined ? html`min="${f.min}"` : ''} ${f.max !== undefined ? html`max="${f.max}"` : ''} ${f.step ? html`step="${f.step}" inputmode="decimal"` : f.type === 'number' ? html`inputmode="numeric"` : ''} maxlength="300" ${f.hint ? html`placeholder="${f.hint}"` : ''} autocomplete="off" ${f.focus ? html`autofocus` : ''}></label>`;
 };
 export const fields = list => html`<div class="ff">${list.map(field)}</div>`;
-export function form(title, list, save, { del, extra = '', ok = 'Add', edit = false } = {}) {
+export function form(title, list, save, { del, extra = '', ok = 'Add', edit = false, then = null } = {}) {
   show(title, html`<form data-f="dialog">${fields(list)}${extra}<div class="fa">${del ? html`<button type="button" class="btn d" data-a="dlgDelete">Delete</button>` : ''}<button class="btn p">${edit ? 'Done' : ok}</button></div></form>`);
-  if (edit) live = save; else onSubmit = save;
+  if (edit) live = save; else onSubmit = save; back = then; // then: where Done goes, if not out
   A.dlgDelete = () => { clearTimeout(wait); wait = 0; close(); del(); };
 }
 // Editing something that exists: every change is saved as it is made.
 export const edit = (title, list, save, o = {}) => form(title, list, save, { ...o, edit: true });
-F.dialog = v => { if (live) { clearTimeout(wait); wait = 0; live(v); return close(); } const f = onSubmit; if (f && f(v) !== false) close(); };
+F.dialog = v => { if (live) { clearTimeout(wait); wait = 0; live(v); const go = back; close(); return go?.(); } const f = onSubmit; if (f && f(v) !== false) close(); };
 export function ask(title, text, yes, fn) {
   show(title, html`<p class="mut">${text}</p><div class="fa"><button class="btn" data-a="close">Cancel</button><button class="btn p" data-a="askYes">${yes}</button></div>`);
   A.askYes = () => { close(); fn(); };

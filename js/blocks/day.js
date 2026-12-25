@@ -61,18 +61,6 @@ BLOCKS.due = { name: 'Due', desc: 'Tasks, to-dos and activities due on the day',
   return card(b, html`${step}${rest.length ? html`<ul>${cut.map(i => html`<li class="row ${i.on ? 'done' : ''}" style="${col(i.color)}">${tick(i)}<button class="t" data-a="${i.task ? 'page' : i.kind === 'todo' ? 'editTodo' : i.kind === 'rhythm' ? 'editRhythm' : i.a}" data-x="${i.task ? 'task|' : ''}${i.x}" ${future() && ['counter', 'rating', 'tracker'].includes(i.kind) ? html`disabled` : ''}><span class="tx">${i.title}</span><small>${i.tab}${i.sub ? ' · ' + i.sub : ''}${i.kind === 'todo' ? dayText(i) : ''}</small>${i.note ? html`<small class="note">${i.note}</small>` : ''}</button>${i.kind === 'todo' && !i.on ? ib('cal', `Pick another day for ${i.title}`, 'plan', i.x) : ''}</li>`)}</ul>${rest.length > 4 ? html`<button class="btn" data-a="allDue">${ui.allDue ? 'Show fewer' : `Show ${rest.length - 4} more`}</button>` : ''}` : ''}`, rest.length ? html`<span class="mut sm num">${rest.length}</span>` : '');
 } };
 
-/* quick log: one tap for what you did. The ones done most lately come first, and the order holds still all day. */
-A.allLog = () => { ui.allLog = !ui.allLog; render(); };
-BLOCKS.didrow = { name: 'Quick log', desc: 'One tap for what you did', render: b => {
-  if (future()) return '';
-  const areas = S.tabs.flatMap(t => t.blocks.filter(k => ['area', 'rhythm'].includes(k.type)).map(k => ({ k, l: rhythms().filter(r => r.block === k.id) }))), all = areas.flatMap(a => a.l); if (!areas.length) return '';
-  const from = addDays(ui.sel, -30), w = weekOf(ui.sel), dates = new Map(all.map(r => [r.id, didDates(S, r.id)])), on = r => dates.get(r.id).includes(ui.sel), often = r => dates.get(r.id).filter(d => d >= from && d < ui.sel).length;
-  const act = r => { const yes = on(r), n = dates.get(r.id).filter(d => w.includes(d)).length, c = areaColor(r.block), name = areas.find(a => a.k.id === r.block).k.title, e = yes && S.entries.find(x => x.kind === 'did' && x.itemId === r.id && x.date === ui.sel); return html`<button class="act" data-push data-a="did" data-x="${r.id}" aria-pressed="${yes}" style="${col(c)}"><span class="ico">${icon(yes ? 'check' : lookFor(r.title, name))}</span>${pebble(ui.justDid === r.id && yes)}<b>${r.title}</b><small>${e?.mins ? hm(e.mins) : n ? `${n}× this week` : name}</small></button>`; };
-  const ranked = all.toSorted((x, y) => often(y) - often(x)), few = [...ranked.slice(0, 6), ...ranked.slice(6).filter(on)], open = ui.allLog || !all.length, out = open ? areas.map(({ k, l }) => html`<h3>${k.title}</h3><div class="actg">${l.map(act)}<button class="act add1" data-a="newRhythm" data-x="${k.id}" style="${col(areaColor(k.id))}" aria-label="New activity in ${k.title}">${icon('plus')}<small>New</small></button></div>`) : html`<div class="actg">${few.map(act)}</div>`; ui.justDid = '';
-  return html`<section class="log" data-b="${b.id}"><div class="ch"><h2>${ui.sel === today() ? b.title : 'Did something else?'}</h2><div class="acts"><button class="btn" data-a="quick" data-x="did">${icon('plus')}Other</button>${all.length ? html`<button class="btn" data-a="allLog" aria-expanded="${open}">${open ? 'Less' : 'All'}</button>` : ''}</div></div>
-    ${out}</section>`;
-} };
-
 /* schedule: time blocks and events, both tickable */
 const own = () => ((S.days[ui.sel] ??= {}).schedule ??= scheduleFor(S, ui.sel, today()));
 A.slot = id => { const s = scheduleFor(S, ui.sel, today()).find(x => x.id === id); undoable(`${s.title}: ${s.done ? 'not done' : 'done'}`, () => { const x = own().find(k => k.id === id); x.done = !x.done; }, ok(ui.sel)); };
@@ -156,12 +144,12 @@ A.quick = t => { ui.did = ui.picked = false; if (t === 'did' || (!t && ui.sel < 
 A.quickDid = k => { const v = values($('#dlg form')); if (k) asDid(); else ui.did = false; sheet(v); };
 A.quickType = t => { const v = values($('#dlg form')); ui.type = t; ui.picked = true; sheet(v); };
 // Something already done: it is ticked on its day and its price goes to Money, in one go.
-function didOther(v) {
-  const work = ui.type === 'task', d = !v.date || v.date > today() ? actDay() : v.date, x = { title: v.title, note: v.note, ...(work ? { project: v.project } : { block: v.list }) }, r = !work && activityFor(S, { ...x, block: v.list }), p = {}, nid = uid(); setCost(p, v.cost, v.costCat); close();
+export function didOther(v, work = ui.type === 'task') {
+  const d = !v.date || v.date > today() ? actDay() : v.date, x = { title: v.title, note: v.note, ...(v.spent ? { mins: v.spent } : {}), ...(work ? { project: v.project } : { block: v.list }) }, r = !work && activityFor(S, { ...x, block: v.list }), p = {}, nid = uid(); setCost(p, v.cost, v.costCat); close();
   undoable(`${v.title}: done${d === today() ? '' : ` on ${md(d)}`}${costText(p)}`, () => {
     if (!work) ui.list = v.list;
     if (!r) return logCost(S, newTodo({ id: nid, ...x, ...p, done: d }));
-    logDid(S, r, d, v.note); const e = S.entries.find(k => k.kind === 'did' && k.itemId === r.id && k.date === d); if (p.cost) { setCost(e, cents((e.cost || 0) + p.cost), p.costCat); logCost(S, e); } // it has a tile already
+    logDid(S, r, d, v.note, v.spent || 0, true); const e = S.entries.find(k => k.kind === 'did' && k.itemId === r.id && k.date === d); if (p.cost) { setCost(e, cents((e.cost || 0) + p.cost), p.costCat); logCost(S, e); } // it has a tile already
   }, ok(d), p.cost ? null : ['Add price', () => { const e = r && S.entries.find(k => k.kind === 'did' && k.itemId === r.id && k.date === d); A.price(e ? e.id : nid); }]);
 }
 F.quick = v => {

@@ -41,7 +41,7 @@ export function join(base, mine, theirs, now) {
   const gone = new Set();
   out.entries = out.entries.filter(e => {
     const id = mineNew.has(e.id) && got.get(once(e)), k = id && id !== e.id && byId.get(id); if (!k) return true;
-    byId.set(id, Object.assign(k, e.mins > (k.mins || 0) ? { mins: e.mins } : {}, e.note && !k.note ? { note: e.note } : {}, e.n > k.n ? { n: e.n } : {}));
+    byId.set(id, Object.assign(k, e.mins > (k.mins || 0) ? { mins: e.mins } : {}, e.note && !k.note ? { note: e.note } : {}, e.n > (k.n || 0) ? { n: e.n } : {}));
     if (e.cost) { const paid = byId.get(costId(e.id)); if (k.cost) gone.add(costId(e.id)); else { Object.assign(k, { cost: e.cost, costCat: e.costCat }); if (paid) paid.id = costId(k.id); } } // and its price once
     return false;
   }).filter(e => !gone.has(e.id));

@@ -338,3 +338,6 @@ body:has(.arrbar) #fab{display:none}[data-view=wide] body:has(.arrbar) #toast{bo
 /* Lists */
 .lst{margin:0 0 2px}.lst .chip .num{font-size:13px}.trip{margin:0 0 4px}.trip .btn{flex:1;justify-content:center}.trip .btn.p{flex:1.4}.trip .btn:disabled{opacity:.45}.one{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .seg:has(>:nth-child(6)) button{padding-inline:2px}@media(max-width:350px){.seg:has(>:nth-child(6)) button{font-size:12.5px}}
+/* quick log: amounts to tap */
+.amts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0 4px}.amts .btn{justify-content:center;min-height:52px;padding-inline:4px;font-size:15px;white-space:nowrap}.amts.wrap{display:flex;flex-wrap:wrap;margin-top:10px}.amts.wrap .btn{min-height:44px;padding-inline:16px;white-space:normal}
+form:not(:has([name=ask] option[value=count]:checked)) label:has([name=unit]){display:none}

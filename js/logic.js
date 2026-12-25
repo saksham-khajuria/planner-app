@@ -73,16 +73,45 @@ export function timeOn(S, ids, days) {
 }
 
 // One record per activity and day. A new time replaces the day's total, or adds to it with `more`. Returns false if nothing changed.
-export function logDid(S, r, date, note = '', mins = 0, more = false) {
+export function logDid(S, r, date, note = '', mins = 0, more = false, n = 0) {
   const e = S.entries.find(x => x.kind === 'did' && x.itemId === r.id && x.date === date);
-  if (!e) { S.entries.push({ id: uid(), kind: 'did', itemId: r.id, date, note, mins }); return true; }
+  if (!e) { S.entries.push({ id: uid(), kind: 'did', itemId: r.id, date, note, mins, ...(n ? { n } : {}) }); return true; }
   const old = JSON.stringify(e);
   if (note && !e.note.toLowerCase().includes(note.toLowerCase())) e.note = [e.note, note].filter(Boolean).join(', ');
   if (mins) e.mins = Math.min(1440, more ? e.mins + mins : mins);
+  if (n) e.n = more ? (e.n || 0) + n : n;
   return JSON.stringify(e) !== old;
 }
 // A planned activity is a to-do with the activity's name in the same area.
 export const activityFor = (S, x) => S.items.find(r => r.kind === 'rhythm' && r.block === x.block && sameName(r.title, x.title));
+
+/* ---------- quick log ---------- */
+// What a tile asks for when it is tapped: minutes unless `ask` says 'count' (of a `unit`, like pages) or 'none'.
+export const askOf = r => r.ask || 'mins';
+export function setAsk(r, ask, unit = '') { if (ask === 'mins') delete r.ask; else r.ask = ask; if (ask === 'count') r.unit = unit.trim().slice(0, 20) || 'times'; else delete r.unit; }
+const units = (n, u = 'times') => `${n} ${n === 1 ? u.replace(/([^s])s$/, '$1') : u}`;
+// "20 min", "20 pages", or nothing when it was only ticked.
+export const amountText = (r, e) => [e.mins && hm(e.mins), e.n && units(e.n, r.unit)].filter(Boolean).join(', ');
+// "20 pages", "+20 pages", "20 more pages" or just "20", for something that counts pages. null when it is anything else.
+export function countOf(text, r) {
+  if (askOf(r) !== 'count') return null; const m = /^(\+|another\s+)?\s*(\d{1,6})(\s+more)?(?:\s+(.+))?$/i.exec(text.trim()), one = u => u.toLowerCase().trim().replace(/s$/, '');
+  return m && +m[2] && (!m[4] || one(m[4]) === one(r.unit)) ? { n: +m[2], more: !!(m[1] || m[3]) } : null;
+}
+// Amounts to offer: the last few used, then common ones, smallest first.
+export function amountsFor(S, r) {
+  const count = askOf(r) === 'count', got = S.entries.filter(e => e.kind === 'did' && e.itemId === r.id).sort((a, b) => b.date.localeCompare(a.date)).map(e => (count ? e.n : e.mins)).filter(Boolean);
+  return [...new Set([...[...new Set(got)].slice(0, 3), ...(count ? [1, 5, 10, 20, 2, 3, 30, 50] : [10, 15, 30, 60, 20, 45, 90, 120])])].slice(0, 8).sort((a, b) => a - b);
+}
+// The tiles: the ones done most lately, until someone picks. Then `ql` is each one's place, and 0 or nothing keeps it off.
+export function quickTiles(S, date) {
+  const all = S.items.filter(x => x.kind === 'rhythm'), of = new Map(all.map(r => [r.id, didDates(S, r.id)]));
+  if (all.some(r => r.ql !== undefined)) return all.filter(r => r.ql).sort((a, b) => a.ql - b.ql);
+  const from = addDays(date, -30), often = r => of.get(r.id).filter(d => d >= from && d < date).length, l = all.toSorted((a, b) => often(b) - often(a));
+  return [...l.slice(0, 6), ...l.slice(6).filter(r => of.get(r.id).includes(date))];
+}
+export function setTiles(S, ids) { for (const r of S.items) if (r.kind === 'rhythm') r.ql = ids.indexOf(r.id) + 1; }
+export function showTile(S, id, date) { const l = quickTiles(S, date).map(r => r.id); setTiles(S, l.includes(id) ? l : [...l, id]); }
+export const hideTile = (S, id, date) => setTiles(S, quickTiles(S, date).map(r => r.id).filter(k => k !== id));
 
 /* ---------- to-dos ---------- */
 export const PRI = ['', 'low', 'medium', 'high'];
@@ -264,10 +293,10 @@ export const carried = (S, date) => doneOn(S, date).filter(x => CARRIED.includes
 export function doneOn(S, date) {
   const item = id => S.items.find(x => x.id === id), block = id => S.tabs.flatMap(t => t.blocks).find(b => b.id === id), out = [];
   for (const w of workOn(S, date)) out.push({ kind: 'work', id: w.x.id, title: w.x.title, finished: w.finished, ...(w.finished && w.x.cost ? { amount: w.x.cost } : {}), sub: [w.finished ? 'Task finished' : `${share(w.made)} of the task`, projectOf(S, w.x)].filter(Boolean).join(' · '), note: w.steps.join(', ') });
-  for (const x of S.items) if (!isTask(x) && (x.kind === 'todo' || x.kind === 'event') && x.done === date) out.push({ kind: x.kind, id: x.id, title: x.title, sub: x.kind === 'event' ? 'Event' : 'To-do', note: x.note, ...(x.cost ? { amount: x.cost } : {}) });
+  for (const x of S.items) if (!isTask(x) && (x.kind === 'todo' || x.kind === 'event') && x.done === date) out.push({ kind: x.kind, id: x.id, title: x.title, sub: x.kind === 'event' ? 'Event' : block(x.block)?.title || 'To-do', note: x.note, ...(x.mins ? { mins: x.mins } : {}), ...(x.cost ? { amount: x.cost } : {}) });
   for (const s of S.days[date]?.schedule || []) if (s.done) out.push({ kind: 'slot', id: s.id, title: s.title, sub: 'Time block' });
   const es = S.entries.filter(e => e.date === date), of = k => es.filter(e => e.kind === k);
-  for (const e of of('did')) if (item(e.itemId)) out.push({ kind: 'did', id: e.id, title: item(e.itemId).title, sub: 'Activity', note: e.note, mins: e.mins, ...(e.cost ? { amount: e.cost } : {}) });
+  for (const e of of('did')) if (item(e.itemId)) out.push({ kind: 'did', id: e.id, title: item(e.itemId).title, sub: ['Activity', e.n && amountText(item(e.itemId), { n: e.n })].filter(Boolean).join(' · '), note: e.note, mins: e.mins, ...(e.cost ? { amount: e.cost } : {}) });
   const n = of('session').length; if (n) out.push({ kind: 'session', id: '', title: `${n} Pomodoro${n > 1 ? 's' : ''}`, sub: `${of('session').reduce((a, e) => a + e.mins, 0)} min`, note: [...new Set(of('session').map(e => e.label).filter(Boolean))].join(', ') });
   for (const k of ['count', 'rate', 'track']) for (const e of of(k)) if (block(e.ref)) out.push({ kind: k, id: e.ref, title: block(e.ref).title, sub: k === 'count' ? `${e.n} of ${block(e.ref).goal}` : k === 'rate' ? `${e.n} of 5` : 'Marked' });
   const said = new Set(out.filter(x => x.amount).map(x => costId(x.id))); // its price is on its own row already

@@ -1,5 +1,5 @@
 // Turns pasted commands into changes. Plain code: no AI, no network. It works on a copy, so a preview changes nothing.
-import { isTask, finishTask, logCost, finishTrip, listOf, wantsIn, isDate, isTime, today as realToday, uid, topFor, countFor, billPaid, cents, catsOf, catName, PRI, monthOf, pruneProject, spanOf, hm } from './logic.js';
+import { askOf, quickTiles, isTask, finishTask, logCost, finishTrip, listOf, wantsIn, isDate, isTime, today as realToday, uid, topFor, countFor, billPaid, cents, catsOf, catName, PRI, monthOf, pruneProject, spanOf, hm } from './logic.js';
 import { Problem, fail, heading, readLine } from './paste.js';
 
 
@@ -148,7 +148,7 @@ export function runLog(text, state, now = realToday()) {
 export function instructions(S, now = realToday()) {
   const names = k => S.items.filter(i => i.kind === k).map(i => i.title), or = (l, none) => l.join(', ') || none;
   const blocks = types => S.tabs.flatMap(t => t.blocks.filter(b => types.includes(b.type)).map(b => ({ t, b })));
-  const areas = blocks(['area', 'todo']).map(({ b }) => b.title), acts = blocks(['area', 'rhythm']).map(({ b }) => [b.title, S.items.filter(i => i.kind === 'rhythm' && i.block === b.id).map(i => i.title)]).filter(([, l]) => l.length);
+  const areas = blocks(['area', 'todo']).map(({ b }) => b.title), acts = blocks(['area', 'rhythm']).map(({ b }) => [b.title, S.items.filter(i => i.kind === 'rhythm' && i.block === b.id).map(i => `${i.title}${askOf(i) === 'count' ? ` (counts ${i.unit})` : ''}`)]).filter(([, l]) => l.length);
   const open = S.items.filter(i => isTask(i) && !i.done), pr = id => S.items.find(p => p.kind === 'project' && p.id === id)?.title, trackers = blocks(['counter', 'rating', 'tracker']), bills = names('bill');
   const on = n => { const d = new Date(`${now}T12:00`); d.setDate(d.getDate() + n); return d; }, say = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const day = on(0).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }), tuesday = say(on(-((on(0).getDay() + 5) % 7 || 7))), tomorrow = say(on(1));
@@ -182,6 +182,11 @@ Activity: something I do again and again, such as the ones under MY NAMES
 - [x] Life - Activity - +2 hours   (more time on a day that already has some)
 - [ ] Life - Activity - 3 hours - Plan: ${tomorrow}   (not done yet)
 - [x] Activity - Area > New activity - what I did - 1 hour   (the first time, when it is not under MY NAMES)
+- [x] Life - Reading - 20 pages   (only for an activity marked "counts" under MY NAMES; use its word)
+Quick log: tiles on Today for activities I tap. Only when I ask to add, change or remove one:
+- [ ] Activity - Area > Meditate - Ask: minutes - Quick log: yes   (adds the tile, logs nothing)
+- [ ] Activity - Area > Reading - Ask: pages - Quick log: yes   (Ask is what the tile asks for: minutes, a word for what I count, or nothing)
+- [ ] Activity - Gym - Quick log: no   (takes the tile off; the history stays)
 To-do: something to finish once: home, health, errands, travel, paperwork, or something I want to get to one day
 - [ ] Life - To-do
 - [ ] Life - Area > To-do
@@ -230,7 +235,7 @@ Something I still have to buy goes on a List. Something I still have to pay is a
 
 TIME SPENT
 Include it whenever I mention it: "45 min", "2 hours" or "1h 30m". Do not guess it.
-A time replaces that day's total. If I did more later the same day, write only the extra with a plus: "+2 hours".
+A time replaces that day's total. If I did more later the same day, write only the extra with a plus: "+2 hours". Numbers work the same way: "20 pages" is the day's total, "+10 pages" is more.
 If I planned an activity and then did it, write one [x] line with the real time. It clears the plan.
 
 RULES
@@ -267,5 +272,6 @@ Open to-dos: ${or(blocks(['area', 'todo']).flatMap(({ b }) => S.items.filter(i =
 Lists: ${S.lists.map(l => `${l.title}${l.trip ? ' (one trip)' : ''}: ${wantsIn(S, l.id).map(x => x.title).join(', ') || 'empty'}`).join('; ') || 'none yet'}
 Life areas: ${or(areas, 'none yet')}
 Activities: ${acts.map(([a, l]) => `${a}: ${l.join(', ')}`).join('; ') || 'none yet'}
+Quick log: ${or(quickTiles(S, now).map(r => r.title), 'none yet')}
 Spending categories: ${catsOf(S).join(', ')}${trackers.length ? `\nTrackers: ${trackers.map(({ t, b }) => `${t.name} > ${b.title}`).join(', ')}` : ''}${bills.length ? `\nBills: ${bills.join(', ')}` : ''}`;
 }
