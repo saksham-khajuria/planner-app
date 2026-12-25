@@ -146,6 +146,11 @@ export function planFor(x, day, at = '') {
 // to-do that names it in `list`. In the others each thing is finished alone, and becomes a to-do that remembers its list in `want`.
 export const listOf = (S, id) => S.lists.find(l => l.id === id);
 export const wantsIn = (S, id) => S.items.filter(x => x.kind === 'want' && x.list === id);
+// A list by its name. "Grocery list" finds Groceries, unless a list has exactly that name.
+const listKey = s => sameKey(s).replace(/[?!.]+$/, '').replace(/^my /, '').replace(/ lists?$/, '').replace(/ies$/, 'y').replace(/s$/, '');
+export const findList = (S, name) => { const k = listKey(name); return S.lists.find(l => sameName(l.title, name)) || (k && S.lists.find(l => listKey(l.title) === k)) || undefined; };
+// The id comes from the name, so the same new list made on two devices is one list.
+export function newList(S, title, trip = false) { const id = `list-${sameKey(title)}`, l = { id: S.lists.some(k => k.id === id) ? uid() : id, title, trip }; S.lists.push(l); return l; }
 export const tripFor = (S, id) => S.items.find(x => x.kind === 'todo' && x.list === id && !x.done);
 const homeFor = S => { const l = (S.tabs.find(t => t.id === 'life')?.blocks || []).filter(b => ['area', 'todo'].includes(b.type)); return (l.find(b => /^admin$/i.test(b.title)) || l[0])?.id || ''; };
 const plainTodo = (S, o) => { const x = { id: uid(), kind: 'todo', block: homeFor(S), due: '', pri: 0, done: '', note: '', top: '', topAt: 0, ...o }; S.items.push(x); return x; };

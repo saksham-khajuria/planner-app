@@ -197,6 +197,8 @@ To-do: something to finish once: home, health, errands, travel, paperwork, or so
 List: things I want to buy, or do some day, that I just do not want to forget. My lists are under MY NAMES.
 - [ ] List - Shopping > Running shoes
 - [ ] List - Groceries > Milk, eggs, bread   (several at once, only on a list marked "one trip")
+- [ ] List - Costco > Paper towels - One trip: yes   (a new list, only when I ask for one. "One trip: yes" if I get everything in one go; leave it out if I get things one at a time, and then write one line per thing)
+- [ ] List - Birthday gifts   (a new list with nothing on it yet)
 - [ ] List - Groceries - Plan: ${tomorrow}   (the day I will go)
 - [x] List - Groceries - Price: 54.20   (I went: the whole list is emptied)
 - [x] List - Groceries > Milk, eggs   (I got only these; the rest stays)
@@ -228,7 +230,8 @@ If I say "log it" about something I paid for and give no price, ask for the pric
 LISTS
 "I want to buy X", "add X to my shopping list", "we are out of X" go on a List, not Life. Food and household things go on ${S.lists.find(l => l.trip)?.title || 'Groceries'}; other things to buy on ${S.lists.find(l => /shop/i.test(l.title))?.title || 'Shopping'}.
 "One day I would like to X" and ideas go on ${S.lists.find(l => /want|some/i.test(l.title))?.title || 'a list'}. Things I should or must do are a To-do, even without a date.
-If I bought something that is on a list, use the List line, spelled as it is there. Use only the lists I have.
+If I bought something that is on a list, use the List line, spelled as it is there.
+Put things on the lists I have. When I name a list I do not have, or ask for a new one, just use its new name in a [ ] line and the app makes it. Never make up a list yourself.
 
 MONEY
 Always in the order amount, category, what it was. Write the amount as a plain number, and never guess it: ask.

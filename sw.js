@@ -1,5 +1,5 @@
 // Serves the app from the phone. VERSION and FILES are written by `npm run stamp`.
-const VERSION = '7e48b3a5413f';
+const VERSION = '94f479fe0067';
 const FILES = ["./","fonts/bangers-latin-ext.woff2","fonts/bangers-latin.woff2","fonts/fraunces-latin-ext.woff2","fonts/fraunces-latin.woff2","fonts/inter-latin-ext.woff2","fonts/inter-latin.woff2","fonts/klee-latin-ext.woff2","fonts/klee-latin.woff2","icons/photo-180.png","icons/photo-192.png","icons/photo-512.png","index.html","js/app.js","js/arrange.js","js/blocks/anytime.js","js/blocks/day.js","js/blocks/general.js","js/blocks/lists.js","js/blocks/money.js","js/blocks/now.js","js/blocks/pins.js","js/blocks/quick.js","js/blocks/rhythm.js","js/blocks/small.js","js/blocks/todo.js","js/blocks/trackers.js","js/blocks/work.js","js/charts.js","js/climb.js","js/cloud.js","js/config.js","js/db.js","js/hero.js","js/logger.js","js/logic.js","js/looks.js","js/merge.js","js/more.js","js/paste.js","js/shade.js","js/state.js","js/sync.js","js/tabs.js","js/theme.js","js/ui.js","js/version.js","manifest.webmanifest","styles.css"];
 const PREFIX = 'planner-app-', CACHE = PREFIX + VERSION;
 

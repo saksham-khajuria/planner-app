@@ -1,5 +1,5 @@
 // Reads checklist lines such as "- [x] Work - Fix login - Time: Dec 22, 2026 at 11:00 AM". Plain rules: no AI, no network.
-import { uid, isDate, isTime, addDays, daysBetween, isTask, openTasks, projectOf, cents, catsOf, catName, knownCat, PRI, sameName, logDid, spanOf, hm, dayOf, planFor, setCost, logCost, moveCost, listOf, wantsIn, tripFor, addWants, planTrip, finishTrip, takeWant, setAsk, askOf, counts, times, unitOf, setWhat, whatOf, countOf, amountText, quickTiles, showTile, hideTile } from './logic.js';
+import { uid, isDate, isTime, addDays, daysBetween, isTask, openTasks, projectOf, cents, catsOf, catName, knownCat, PRI, sameName, logDid, spanOf, hm, dayOf, planFor, setCost, logCost, moveCost, listOf, wantsIn, tripFor, addWants, planTrip, finishTrip, takeWant, findList, newList, setAsk, askOf, counts, times, unitOf, setWhat, whatOf, countOf, amountText, quickTiles, showTile, hideTile } from './logic.js';
 
 export class Problem extends Error { constructor(m, where) { super(m); this.where = where; } }
 export const fail = (m, where) => { throw new Problem(m, where); };
@@ -205,9 +205,14 @@ export function readLine(S, line, now, head, prune) {
       const ev = { id: uid(), kind: 'event', title, date: day, time: when?.time || '', cat: (kind || 'personal').toLowerCase(), block: '', done: box ? past : '', note: memo }; S.items.push(ev);
       return [`Event: ${title}${priced(ev)}, ${short(day, now)}${when?.time ? ` at ${when.time}` : ''}`, day <= now ? day : undefined];
     }
-    // Things to buy or do one day. [ ] adds them or picks the day; [x] with only the list's name finishes the whole list.
+    // Things to buy or do one day. [ ] adds them or picks the day, and makes the list if it is new; [x] with only the list's name finishes the whole list.
     case 'store': {
-      const parts = at.x ? segs : split(segs), l = at.x || S.lists.find(k => sameName(k.title, parts[0] || '')) || fail(parts[0] ? `No list called "${parts[0]}". Yours: ${S.lists.map(k => k.title).join(', ') || 'none yet'}` : 'Missing a list name');
+      let trip = null; const left = segs.filter(p => { const k = /^one trip\s*:\s*(yes|no)$/i.exec(p); if (k) trip = /^y/i.test(k[1]); return !k; }), parts = at.x ? left : split(left), name = (parts[0] || '').slice(0, 40);
+      let l = at.x || findList(S, name), made = '';
+      if (!l && !name) fail('Missing a list name');
+      if (!l && box) fail(`No list called "${name}". Yours: ${S.lists.map(k => k.title).join(', ') || 'none yet'}`);
+      if (!l) { l = newList(S, name, trip ?? (parts.length < 2 && !!(aim || dead || when))); made = `New list ${l.title}. `; }
+      else if (trip !== null && trip !== l.trip) { l.trip = trip; if (!trip) { planTrip(S, l, ''); for (const x of wantsIn(S, l.id)) delete x.got; } made = `${l.title}: ${trip ? 'done in one trip' : 'one thing at a time'}. `; }
       const thing = (at.x ? parts : parts.slice(1)).join(' - '), pick = aim || dead || when, on = pick?.date || '', same = t => x => sameName(x.title, t);
       const was = f => S.items.find(x => x.kind === 'todo' && x.done === past && f(x));
       if (box && !thing) {
@@ -220,11 +225,11 @@ export function readLine(S, line, now, head, prune) {
         const open = !w && S.items.find(x => x.kind === 'todo' && !x.done && x.want === l.id && same(thing)(x)), x = open || takeWant(S, w || addWants(S, { ...l, trip: false }, thing).added[0], { done: past }); x.done = past; if (memo && !x.note) x.note = memo;
         return [`${l.title}: ${x.title}, done${priced(x)}, ${short(past, now)}`, past];
       }
-      if (!thing && !on) fail(`Say what to put on ${l.title}, or give it a day with Plan:`);
-      if (!l.trip && on) { if (!thing) fail(`Say which thing on ${l.title} the day is for`); const out = S.items.find(x => x.kind === 'todo' && !x.done && x.want === l.id && same(thing)(x)), w = out || addWants(S, l, thing, memo ? { note: memo } : {}), x = out || takeWant(S, w.added[0] || w.had[0], {}); planFor(x, on, pick.time); return [`${l.title}: ${x.title}${priced(x)}${dueMsg(x, now)}`, on <= now ? on : undefined]; }
+      if (!thing && !on) return [made.trim() || `Already there: ${l.title}`];
+      if (!l.trip && on) { if (!thing) fail(`Say which thing on ${l.title} the day is for`); const out = S.items.find(x => x.kind === 'todo' && !x.done && x.want === l.id && same(thing)(x)), w = out || addWants(S, l, thing, memo ? { note: memo } : {}), x = out || takeWant(S, w.added[0] || w.had[0], {}); planFor(x, on, pick.time); return [`${made}${l.title}: ${x.title}${priced(x)}${dueMsg(x, now)}`, on <= now ? on : undefined]; }
       const r = thing ? addWants(S, l, thing, memo ? { note: memo } : {}) : null; if (r && price) for (const x of [...r.added, ...r.had]) setCost(x, price, cat ? catName(S, cat) : '');
       if (on) planTrip(S, l, on, pick.time);
-      return [[r?.added.length && `Added to ${l.title}: ${r.added.map(x => x.title).join(', ')}`, r?.had.length && `Already on ${l.title}: ${r.had.map(x => x.title).join(', ')}`, on && `${l.title}: ${dueMsg(tripFor(S, l.id), now).slice(2)}`].filter(Boolean).join('. '), on && on <= now ? on : undefined];
+      return [made + [r?.added.length && `Added to ${l.title}: ${r.added.map(x => x.title).join(', ')}`, r?.had.length && `Already on ${l.title}: ${r.had.map(x => x.title).join(', ')}`, on && `${l.title}: ${dueMsg(tripFor(S, l.id), now).slice(2)}`].filter(Boolean).join('. '), on && on <= now ? on : undefined];
     }
     case 'money': {
       if (box === false) fail('Money is for what you already spent, so it needs [x]. To remember to buy something, use List - Shopping > Name');

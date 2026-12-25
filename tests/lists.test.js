@@ -45,7 +45,17 @@ test('lists by logger: add, give a day, finish, and buy one thing', () => {
   const some = log(S, '- [x] List - Groceries > Milk, eggs', '- [x] List - Groceries - Price: 12'); eq([on(some, G), spent(some)], [['bread'], [['Groceries', 12, 'Groceries', now]]]);
   const line = '- [x] List - Groceries - Price: 54.20 - Time: ' + say(past); S = log(S, line); eq([on(S, G), L.tripFor(S, G), spent(S)], [[], undefined, [['Groceries', 54.2, 'Groceries', past]]]); eq(log(S, line), S);
   const buy = '- [x] List - Shopping > Expensive glasses - Price: $120 - Category: Wants'; S = log(S, buy); eq([on(S, P), spent(S).at(-1)], [[], ['Expensive glasses', 120, 'Wants', now]]); eq(log(S, buy), S);
-  const r = runLog('- [ ] List - Costco > Milk\n- [ ] List - Groceries\n- [ ] List - Shopping - Plan: ' + say(next), S, now); eq(r.results.map(x => x.ok), [false, false, false]); assert.match(r.results[0].msg, /Yours: Groceries/); eq(r.state, S);
+  const r = runLog('- [x] List - Costco > Milk\n- [ ] List - > \n- [ ] List - Shopping - Plan: ' + say(next), S, now); eq(r.results.map(x => x.ok), [false, false, false]); assert.match(r.results[0].msg, /Yours: Groceries/); eq(r.state, S);
+});
+test('a list the planner does not have yet is made, once, and a near name finds the one that is there', () => {
+  const T = ['- [ ] List - Needs Shopping List > Cetaphil face wash', '- [ ] List - Needs Shopping List > Body wash', '- [ ] List - Groceries > Tortillas (3 packs), Onions, Apples'], S = log(blank(), ...T), of = (s, t) => s.lists.find(l => l.title === t);
+  eq(S.lists.map(l => [l.title, l.trip]), [['Groceries', true], ['Shopping', false], ['Want to do', false], ['Needs Shopping List', false]]); eq(on(S, of(S, 'Needs Shopping List').id), ['Cetaphil face wash', 'Body wash']); eq(on(S, G), ['Tortillas (3 packs)', 'Onions', 'Apples']);
+  for (const t of T) eq(log(S, t), S, `twice: ${t}`); eq(tidy(S), S); eq(runLog(T.join('\n'), blank(), now).results.map(r => r.msg.startsWith('New list')), [true, false, false]);
+  let a = log(blank(), '- [ ] List - Costco > Milk, eggs - One trip: yes', '- [ ] List - Gifts', '- [ ] List - Gifts'); eq([of(a, 'Costco').trip, on(a, of(a, 'Costco').id), of(a, 'Gifts').trip, a.lists.length], [true, ['Milk', 'eggs'], false, 5]);
+  a = log(a, '- [ ] List - Grocery list > Rice', '- [ ] List - my shopping list > Socks', '- [ ] List - Costco - One trip: no'); eq([a.lists.length, on(a, G), on(a, P), of(a, 'Costco').trip], [5, ['Rice'], ['Socks'], false]);
+  const p = log(blank(), `- [ ] List - Ikea - Plan: ${say(next)}`); eq([of(p, 'Ikea').trip, L.tripFor(p, of(p, 'Ikea').id).plan], [true, next]); eq(log(p, `- [ ] List - Ikea - Plan: ${say(next)}`), p);
+  const base = shared(blank()), A = shared(log(base, T[0])), B = shared(log(base, T[1])), J = join(base, A, B, now); eq(J.lists.length, 4); eq(on(J, J.lists[3].id).sort(), ['Body wash', 'Cetaphil face wash']); // the same new list on two devices
+  const text = instructions(blank(), now); for (const w of ['One trip: yes', 'the app makes it']) assert.ok(text.includes(w), w); assert.ok(!text.includes('Use only the lists I have'));
 });
 test('a day for one thing on a shopping list makes it a to-do; finishing a planned trip by any name empties the list', () => {
   const S = log(blank(), '- [ ] List - Shopping > Shoes', '- [ ] List - Shopping > Shoes - Plan: ' + say(next)), x = S.items.find(i => i.title === 'Shoes'); eq([x.kind, x.plan, on(S, P)], ['todo', next, []]); eq(spent(log(S, '- [x] List - Shopping > Shoes - Price: 60')).length, 1);
