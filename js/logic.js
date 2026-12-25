@@ -213,7 +213,7 @@ export function workText(l) {
 // A day's work goal is one task's worth of progress, or more when more tasks are due. Extra work never lowers it.
 export function workScore(S, date, now) {
   const l = workOn(S, date), due = S.items.filter(x => isTask(x) && todoDue(x, date, now)).length;
-  if (!l.length && !due && !(date === now && openTasks(S).length)) return null;
+  if (!l.length && !due && !(date === now && openTasks(S).length && !isOff(S, date, 'work'))) return null;
   const all = Math.max(1, due), sum = l.reduce((a, w) => a + (w.finished ? 1 : w.made), 0);
   return { done: Math.round(Math.min(all, sum) * 100) / 100, all };
 }
@@ -241,7 +241,7 @@ export function blockItems(S, b, date, now) {
   const todos = f => S.items.filter(x => x.kind === 'todo' && f(x)).sort(byTodo).map(x => itemOf(S, x, !!dayOf(x) && !todoDue(x, date, now))); // wait: listed, but not scored
   const rhythms = () => S.items.filter(x => x.kind === 'rhythm' && x.block === b.id).flatMap(r => {
     const dates = didDates(S, r.id), on = dates.includes(date);
-    return on || dueOn(r, dates, date, now) ? [{ key: r.id, kind: 'rhythm', title: r.title, on, a: 'did', x: r.id, sub: rhythmText(r) }] : [];
+    return on || (dueOn(r, dates, date, now) && !isOff(S, date, r.id) && !planOf(S, r, date) && !(date === now && planOf(S, r, '9999'))) ? [{ key: r.id, kind: 'rhythm', title: r.title, on, a: 'did', x: r.id, sub: rhythmText(r) }] : [];
   });
   const extra = x => !dayOf(x) && x.done === date; // no date: only counts on the day it was done
   switch (b.type) {
@@ -287,11 +287,71 @@ export function saveScore(S, date, now) {
 // Recording something on an earlier day can change what was due after it, so those days are scored again.
 export const scoredSince = (S, date, now) => [date, ...Object.keys(S.days).filter(d => d > date && d <= now && S.days[d].score)];
 
+/* ---------- choosing what to do today ---------- */
+// `S.days[date].off` holds what was put aside for that day: ids, or 'work' for a day off. Nothing in it is suggested; tomorrow it is back.
+export const isOff = (S, date, id) => !!S.days[date]?.off?.includes(id);
+export function putOff(S, date, id) { const d = (S.days[date] ??= {}); if (!d.off?.includes(id)) d.off = [...(d.off || []), id]; }
+export function putBack(S, date, id) { const d = S.days[date]; if (d?.off) { d.off = d.off.filter(k => k !== id); if (!d.off.length) delete d.off; } }
+// The one picked to do now. Finishing it, or moving it to a later day, lets go of it.
+export const focusOf = (S, now) => S.items.find(x => x.id === S.focus && x.kind === 'todo' && !x.done && !(dayOf(x) > now));
+// An activity planned for a day is an open to-do with its name. Doing the activity uses the plan up, and one planned for later is not due today.
+export const planOf = (S, r, date) => S.items.find(x => x.kind === 'todo' && !x.done && x.block === r.block && !isTask(x) && dayOf(x) && dayOf(x) <= date && sameName(x.title, r.title));
+export function usePlan(S, r, date) {
+  const x = planOf(S, r, date); if (!x) return false; const e = S.entries.find(k => k.kind === 'did' && k.itemId === r.id && k.date === date);
+  S.items = S.items.filter(i => i !== x); if (S.focus === x.id) S.focus = ''; if (e && !e.cost) moveCost(S, x, e); return true;
+}
+// Put anything on today: a to-do, a task, an activity, a thing on a list, or a whole list. Returns the to-do that stands for it.
+export function forToday(S, id, now) {
+  const l = listOf(S, id); if (l) { const t = tripFor(S, id); return t && dayOf(t) && dayOf(t) <= now ? t : planTrip(S, l, now); }
+  let x = S.items.find(i => i.id === id); if (!x) return; putBack(S, now, id);
+  if (x.kind === 'want') return takeWant(S, x, { day: now });
+  if (x.kind === 'rhythm') { const r = x; x = planOf(S, r, now) || S.items.find(i => i.kind === 'todo' && !i.done && i.block === r.block && !isTask(i) && sameName(i.title, r.title)) || plainTodo(S, { title: r.title, block: r.block }); }
+  if (!dayOf(x) || dayOf(x) > now) planFor(x, now); return x;
+}
+// Do this now. Whatever would still come before it steps aside for today.
+export function choose(S, id, now, at) {
+  const x = forToday(S, id, now); if (!x) return; S.focus = x.id;
+  for (let i = 0, k; i < 50 && (k = nextUp(S, now, at)[0]) && k.id !== x.id; i++) putOff(S, now, k.id);
+  return x;
+}
+// Take it off today again. A deadline stays a deadline, so something due needs another day instead: that returns false.
+export function notToday(S, id, now) {
+  const x = S.items.find(i => i.id === id); if (!x) return false;
+  if (x.kind === 'rhythm') { putOff(S, now, id); return true; }
+  if (x.due && x.due <= now) return false; if (S.focus === id) S.focus = '';
+  if (listOf(S, x.list || x.want)) { planFor(x, ''); return backToList(S, x); }
+  const r = S.items.find(k => k.kind === 'rhythm' && k.block === x.block && sameName(k.title, x.title));
+  if (r) { dropItem(S, x); if (dueOn(r, didDates(S, r.id), now, now)) putOff(S, now, r.id); return true; } // the activity itself stays
+  if (x.due) { delete x.plan; delete x.at; } else planFor(x, ''); return true;
+}
+// A day off: every task for today or before moves to `to`, and work is not suggested today.
+export const workToday = (S, now) => openTasks(S).filter(x => dayOf(x) && dayOf(x) <= now);
+export function workLater(S, now, to) { const l = workToday(S, now); for (const x of l) { if (S.focus === x.id) S.focus = ''; planFor(x, to); } const f = focusOf(S, now); if (f && isTask(f)) S.focus = ''; putOff(S, now, 'work'); return l.length; }
+export const nextMonday = d => addDays(d, (8 - toDate(d).getDay()) % 7 || 7);
+// A to-do or a task becomes a thing on a list. Steps that were open go into its note.
+export function toList(S, x, l) {
+  const steps = (x.subs || []).filter(s => !s.done).map(s => s.title).join(', ');
+  addWants(S, { ...l, trip: false }, x.title, { note: [x.note, steps].filter(Boolean).join('\n'), ...(x.cost ? { cost: x.cost, costCat: x.costCat } : {}) });
+  if (S.focus === x.id) S.focus = ''; dropItem(S, x); if (x.project) pruneProject(S, x.project);
+}
+// What is on today and still open, in the order it would be offered. Things put aside come last.
+export function todayList(S, now, at) {
+  const seen = new Set(), l = S.tabs.flatMap(t => tabItems(S, t, now, now)).filter(i => !i.on && ['todo', 'rhythm'].includes(i.kind) && !seen.has(i.key) && seen.add(i.key)), order = nextUp(S, now, at).map(k => k.id), rank = i => (order.indexOf(i.x) + 1 || 1e4);
+  return l.sort((a, b) => rank(a) - rank(b)).map(i => S.items.find(x => x.id === i.x));
+}
+// Everything else there is to pick from.
+export function choices(S, now, at) {
+  const on = new Set(todayList(S, now, at).map(x => x.id)), open = S.items.filter(x => x.kind === 'todo' && !x.done && !on.has(x.id)).sort(byTodo);
+  const planned = r => planOf(S, r, now), often = r => didDates(S, r.id).filter(d => d > addDays(now, -30)).length;
+  return { acts: S.items.filter(x => x.kind === 'rhythm' && !on.has(x.id) && !planned(x)).sort((a, b) => often(b) - often(a)), todos: open.filter(x => !isTask(x) && !x.list && !S.items.some(r => r.kind === 'rhythm' && r.block === x.block && sameName(r.title, x.title))), tasks: open.filter(isTask).sort((a, b) => projectOf(S, a).localeCompare(projectOf(S, b)) || byTodo(a, b)),
+    lists: S.lists.flatMap(l => (l.trip ? (wantsIn(S, l.id).length && !on.has(tripFor(S, l.id)?.id) ? [{ id: l.id, title: l.title, sub: `${wantsIn(S, l.id).length} on the list` }] : []) : wantsIn(S, l.id).map(w => ({ id: w.id, title: w.title, sub: l.title })))) };
+}
+
 /* ---------- one thing at a time ---------- */
 // What could be done now, best first: something at this time, the current task, what is due, what is pinned, then anything without a date.
 export function nextUp(S, now, at) {
-  const out = [], seen = new Set(), min = t => +t.slice(0, 2) * 60 + +t.slice(3), near = t => t && min(t) - min(at) <= 30 && min(at) - min(t) <= 60;
-  const put = (kind, item, why) => { if (item && !item.done && !seen.has(item.id)) { seen.add(item.id); out.push({ kind, id: item.id, item, why }); } };
+  const off = new Set(S.days[now]?.off), out = [], seen = new Set(), min = t => +t.slice(0, 2) * 60 + +t.slice(3), near = t => t && min(t) - min(at) <= 30 && min(at) - min(t) <= 60;
+  const put = (kind, item, why) => { if (item && !item.done && !seen.has(item.id) && (why === 'focus' || !(off.has(item.id) || (kind === 'task' && off.has('work'))))) { seen.add(item.id); out.push({ kind, id: item.id, item, why }); } };
   const todo = (x, why) => put(isTask(x) ? 'task' : 'todo', x, why), open = S.items.filter(x => x.kind === 'todo' && !x.done).sort(byTodo);
   const due = S.tabs.flatMap(t => tabItems(S, t, now, now)).filter(i => !i.on), dated = due.filter(i => i.kind === 'todo').map(i => S.items.find(x => x.id === i.x)).sort(byTodo);
   // A time later today is not for now, so it waits its turn at the end.
@@ -299,7 +359,7 @@ export function nextUp(S, now, at) {
   for (const s of scheduleFor(S, now, now)) if (near(s.time)) put('slot', s, 'soon');
   for (const e of eventsOn(S, now)) if (near(e.time)) put('event', e, 'soon');
   for (const x of dated) if (dayOf(x) === now && near(x.at)) todo(x, 'soon');
-  const f = open.find(x => x.id === S.focus && isTask(x)); if (f) todo(f, 'focus');
+  const f = focusOf(S, now); if (f) todo(f, 'focus');
   for (const x of dated) if (dayOf(x) && !wait(x)) todo(x, x.due && x.due < now ? 'late' : 'due');
   for (const i of due) if (i.kind === 'rhythm') put('habit', S.items.find(x => x.id === i.x), 'habit');
   for (const x of open.filter(k => k.pin && !(dayOf(k) > now) && !wait(k)).sort((a, b) => a.pin - b.pin)) todo(x, 'pin');

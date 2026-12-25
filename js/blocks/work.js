@@ -1,7 +1,7 @@
 import { S } from '../db.js';
 import { html, A, F, $, BLOCKS, PAGES, card, check, tile, ib, icon, empty, addForm, commit, undoable, form, edit, item, add, ui, md, col, fmt, short, show, plural } from '../ui.js';
 import { bar, bars, ring } from '../charts.js';
-import { today, topFor, pct, byTodo, lastDays, timerLeft, settleTimer, pomosOn, setPomos, weekOf, isTask, openTasks, projectOf, progress, projectProgress, madeOn, workOn, workText, share, finishTask, reopenTask, pruneProject, uid, dayOf } from '../logic.js';
+import { today, topFor, pct, byTodo, lastDays, timerLeft, settleTimer, pomosOn, setPomos, weekOf, isTask, openTasks, projectOf, progress, projectProgress, madeOn, workOn, workText, share, finishTask, reopenTask, pruneProject, uid, dayOf, choose } from '../logic.js';
 import { newTodo, actDay, whenText } from './todo.js';
 
 BLOCKS.next = { name: 'Next step', desc: 'One line for tomorrow-you', render: b => card(b, html`${S.next ? html`<p class="note" style="font-size:17px">${S.next.text}</p><p class="mut sm">Saved ${S.next.date === today() ? 'today' : md(S.next.date)}</p>` : html`<p class="mut">Before you stop for the day, write the next small step.</p>`}${addForm('next', b.id, S.next ? 'Replace with a new next step' : 'Next: …')}`) };
@@ -57,7 +57,7 @@ BLOCKS.timer = { name: 'Focus timer', desc: 'A small button that opens a 15 to 6
 
 /* project > task > steps */
 const task = id => S.items.find(x => x.id === id && isTask(x));
-const now = () => { const x = task(S.focus); return x && !x.done ? x : null; };
+const now = () => { const x = task(S.focus); return x && !x.done && !(dayOf(x) > today()) ? x : null; };
 const steps = x => x.subs || [];
 const stepText = x => [steps(x).length ? `${steps(x).filter(s => s.done).length} of ${plural(steps(x).length, 'step')}` : 'No steps yet', whenText(x)].filter(Boolean).join(' · ');
 const taskTile = x => tile(`task|${x.id}`, x.title, stepText(x), progress(x), x.id === S.focus ? 'Working on' : '');
@@ -68,7 +68,7 @@ A.finish = id => {
   undoable(`${x.title}: finished${last ? `. ${name} is complete` : ''}`, () => finishTask(S, x, d), dates(d, dayOf(x)));
 };
 A.reopen = id => { const x = task(id), d = x.done; undoable(`${x.title}: open again`, () => reopenTask(S, x), dates(d, dayOf(x))); };
-A.focusOn = id => { close(); undoable(`Working on ${task(id).title}`, () => { S.focus = id; }); };
+A.focusOn = id => { close(); undoable(`Working on ${task(id).title}`, () => { choose(S, id, today(), new Date().toTimeString().slice(0, 5)); }, dates(today(), dayOf(task(id)))); };
 A.step = x => { const [id, k] = x.split('|'), s = steps(task(id)).find(i => i.id === k), d = actDay(), was = s.done; undoable(`${s.title}: ${was ? 'not done' : 'done'}`, () => { s.done = was ? '' : d; }, dates(d, was)); };
 A.editStep = x => { const [id, k] = x.split('|'), t = task(id), s = steps(t).find(i => i.id === k); edit('Edit step', [{ name: 'title', label: 'Step', value: s.title, required: true }], v => { if (!v.title) return false; s.title = v.title; commit(); }, { del: () => undoable('Step deleted', () => { t.subs = t.subs.filter(i => i !== s); }, dates(s.done)) }); };
 F.step = (v, id) => { if (v.title) { (task(id).subs ??= []).push({ id: uid(), title: v.title, done: '' }); commit(); return true; } };
@@ -80,7 +80,7 @@ A.newTask = pid => {
     const name = v.newcat || (v.cat === NONE ? '' : v.cat); if (!v.title) return false;
     if (!name) return undoable(`${v.title}: added`, () => newTodo({ title: v.title, project: '', due: v.due }));
     let p = ps.find(k => k.title.toLowerCase() === name.toLowerCase()), x;
-    undoable(`${v.title}: added to ${p?.title || name}`, () => { p ??= add({ kind: 'project', title: name }); x = newTodo({ title: v.title, project: p.id, due: v.due }); if (!now()) S.focus = x.id; });
+    undoable(`${v.title}: added to ${p?.title || name}`, () => { p ??= add({ kind: 'project', title: name }); x = newTodo({ title: v.title, project: p.id, due: v.due }); if (openTasks(S).length === 1) S.focus = x.id; });
     if (!(ui.tab === 'work' && !ui.pages.length && S.focus === x.id)) A.page(`task|${x.id}`);
   });
 };
@@ -105,7 +105,7 @@ BLOCKS.focus = { name: 'Working on', desc: 'Your current task and its steps', re
     <div class="add">${l.length > 3 ? html`<button class="btn" data-a="pickTask">See all ${l.length}</button>` : ''}<button class="btn ${l.length ? '' : 'p'}" data-a="newTask">${icon('plus')}New task</button></div></section>`;
 } };
 
-F.ptask = (v, id) => { if (v.title) { const x = newTodo({ title: v.title, project: id }); if (!now()) S.focus = x.id; commit(); return true; } };
+F.ptask = (v, id) => { if (v.title) { const x = newTodo({ title: v.title, project: id }); if (openTasks(S).length === 1) S.focus = x.id; commit(); return true; } };
 A.editProject = id => { const p = item(id), n = S.items.filter(x => x.project === id).length; edit('Edit project', [{ name: 'title', label: 'Name', value: p.title, required: true }], v => { if (!v.title) return false; p.title = v.title; commit(); }, { del: () => undoable(n ? 'Project deleted. Its tasks are now simple tasks.' : 'Project deleted', () => { S.items = S.items.filter(i => i !== p); S.items.forEach(i => { if (i.project === id) i.project = ''; }); }) }); };
 // Every open task, and every project, each on its own page.
 const projects = () => S.items.filter(x => x.kind === 'project'), workColor = () => S.tabs.find(t => t.id === 'work').color;

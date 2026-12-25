@@ -1,7 +1,7 @@
 import { S } from '../db.js';
 import { lookFor, areaColor, html, A, F, BLOCKS, PAGES, card, check, tile, plural, ib, icon, empty, addForm, commit, undoable, since, form, edit, item, add, ui, md, short, close, render as redraw } from '../ui.js';
 import { bars } from '../charts.js';
-import { today, didDates, nextDue, rhythmText, weekOf, perWeek, tally, weekStart, daysBetween, pct, uid, makeActivity, hm, timeOn, costId, amountText, counts, unitOf, round2, whatOf, setWhat, asksMore } from '../logic.js';
+import { today, didDates, nextDue, rhythmText, weekOf, perWeek, tally, weekStart, daysBetween, pct, uid, makeActivity, hm, timeOn, costId, amountText, counts, unitOf, round2, whatOf, setWhat, asksMore, usePlan } from '../logic.js';
 import { todoList, actDay, newTodo, timeFields, readTime, costFields, readCost, askFields, readAsk } from './todo.js';
 
 const did = id => S.entries.filter(e => e.kind === 'did' && e.itemId === id);
@@ -18,7 +18,7 @@ export function tick(id) {
   const name = item(id).title, on = d === today() ? '' : ` on ${md(d)}`;
   if (old.length) return undoable(`${name}${on}: removed`, () => { const gone = new Set(old.flatMap(e => [e.id, costId(e.id)])); S.entries = S.entries.filter(e => !gone.has(e.id)); }, since(d));
   const e = { id: uid(), kind: 'did', itemId: id, date: d, note: '', mins: 0 };
-  undoable(`${name}${on}: done`, () => { S.entries.push(e); }, since(d), ['Add details', () => A.didNote(e.id)]);
+  undoable(`${name}${on}: done`, () => { S.entries.push(e); usePlan(S, item(id), d); }, since(d), ['Add details', () => A.didNote(e.id)]);
 }
 // Ticking something with more to fill in opens its sheet, wherever the tick is.
 A.did = id => (asksMore(item(id)) && !did(id).some(e => e.date === actDay()) ? A.tile(id) : tick(id));

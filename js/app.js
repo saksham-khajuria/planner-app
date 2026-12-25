@@ -10,7 +10,7 @@ import { canSync, startSync, syncNotice, syncText } from './cloud.js';
 import { chips, roll } from './climb.js';
 import { theme } from './looks.js';
 import { hold, keys } from './arrange.js';
-import './blocks/pins.js'; import './blocks/anytime.js'; import './blocks/lists.js'; import './blocks/now.js'; import './blocks/day.js'; import './blocks/money.js';
+import './blocks/pins.js'; import './blocks/anytime.js'; import './blocks/lists.js'; import './blocks/now.js'; import './blocks/plan.js'; import './blocks/pause.js'; import './blocks/day.js'; import './blocks/money.js';
 
 const keyOf = i => `${i.form?.dataset.f}|${i.form?.dataset.x}|${i.name}`;
 onRender(() => {

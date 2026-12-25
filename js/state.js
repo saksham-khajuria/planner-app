@@ -2,11 +2,11 @@
 import { uid, today, isDate, isMonth, isTime, cents, pruneProject, scoreGroups, sizesOf, round2 } from './logic.js';
 import { tidyNotify } from './remind.js';
 
-export const VERSION = 18; // 2: activity records name their item as itemId; day view and tracker blocks. 3: daily checklist near the top of the day. 4: Pomodoro count in Work, timer at the end. 5: Money is an expense log, with your own categories. 6: tab order. 7: tasks have steps, activities can have no target. 8: Work opens with Tasks and Projects, and lists simple tasks. 9: a Fun area in Life. 10: pinned items in Work and Life, latest notes in Life. 11: Today first in the bar. 12: tasks can wait without a date, or be planned for a day. 13: Today leads with one thing to do; Work with the current task. 14: one tracker, on Today. 15: prices on things done, a layout of your own, and lists for things to buy or do one day. 16: quick log tiles you choose, and what each one asks for. 17: a question of its own for an activity, like what you cooked, and minutes and a number together, like time and km. 18: when notifications come
+export const VERSION = 19; // 2: activity records name their item as itemId; day view and tracker blocks. 3: daily checklist near the top of the day. 4: Pomodoro count in Work, timer at the end. 5: Money is an expense log, with your own categories. 6: tab order. 7: tasks have steps, activities can have no target. 8: Work opens with Tasks and Projects, and lists simple tasks. 9: a Fun area in Life. 10: pinned items in Work and Life, latest notes in Life. 11: Today first in the bar. 12: tasks can wait without a date, or be planned for a day. 13: Today leads with one thing to do; Work with the current task. 14: one tracker, on Today. 15: prices on things done, a layout of your own, and lists for things to buy or do one day. 16: quick log tiles you choose, and what each one asks for. 17: a question of its own for an activity, like what you cooked, and minutes and a number together, like time and km. 18: when notifications come. 19: things put aside for a day, and the note above Right now
 export const COLORS = { amber: '#D98E4A', sage: '#8DA585', rose: '#D9A0A6', coral: '#E58872', peach: '#F0B893', plum: '#A58AA8', slate: '#8A9FB0', sand: '#C9B58E' };
 export const ICONS = ['sun', 'case', 'cal', 'heart', 'coin', 'list', 'star', 'drop', 'book', 'leaf', 'target', 'music'];
 export const GENERAL = ['todo', 'rhythm', 'area', 'tracker', 'counter', 'rating', 'goal', 'events', 'notes'];
-export const SPECIAL = ['summary', 'week', 'top3', 'schedule', 'due', 'didrow', 'cards', 'donelist', 'coming', 'grid', 'tasks', 'focus', 'pins', 'latest', 'anytime', 'projects', 'pomos', 'worklog', 'timer', 'next', 'calendar', 'monthlist', 'money', 'expenses', 'bills', 'lists'];
+export const SPECIAL = ['summary', 'week', 'top3', 'schedule', 'due', 'didrow', 'cards', 'donelist', 'coming', 'grid', 'tasks', 'focus', 'pins', 'latest', 'anytime', 'projects', 'pomos', 'worklog', 'timer', 'next', 'calendar', 'monthlist', 'money', 'expenses', 'bills', 'lists', 'pause'];
 export const CAN_TODAY = ['todo', 'rhythm', 'area', 'tracker', 'counter', 'rating', 'top3', 'projects'];
 
 export const block = (type, title, extra = {}) => ({ id: uid(), type, title, today: false, ...(type === 'counter' ? { goal: 8 } : {}), ...extra });
@@ -103,6 +103,13 @@ function upgrade14(tabs) { const life = tabs.find(t => t.id === 'life'); if (lif
 // Lists sit after the anytime tasks in Life. The three to start with have fixed ids, so two devices that update do not end up with six.
 const starterLists = () => [{ id: 'list-groceries', title: 'Groceries', trip: true }, { id: 'list-shopping', title: 'Shopping', trip: false }, { id: 'list-someday', title: 'Want to do', trip: false }];
 function upgrade15(tabs) { const l = tabs.find(t => t.id === 'life')?.blocks; if (l && !l.some(b => b.type === 'lists')) l.splice(l.findIndex(b => b.type === 'anytime') + 1 || l.length, 0, block('lists', 'Lists')); }
+// The note goes just above Right now, on the laptop too. Its id is fixed, so two devices that update end up with one.
+const pause = () => ({ ...block('pause', 'On purpose'), id: 'pause-note' });
+function upgrade19(tabs) {
+  const t = tabs.find(x => x.id === 'today'); if (!t || t.blocks.some(b => b.type === 'pause')) return;
+  const i = t.blocks.findIndex(b => b.type === 'cards'); if (i < 0) return; const at = t.blocks[i].id; t.blocks.splice(i, 0, pause());
+  for (const l of t.wide || []) if (l.includes(at)) l.splice(l.indexOf(at), 0, 'pause-note');
+}
 // The bottom bar, left to right. Tabs someone added come after these.
 const BAR = ['today', 'work', 'life', 'calendar', 'money'], place = t => (BAR.indexOf(t.id) + 1 || 9);
 const inOrder = tabs => tabs.sort((a, b) => place(a) - place(b));
@@ -110,7 +117,7 @@ const inOrder = tabs => tabs.sort((a, b) => place(a) - place(b));
 export function starter() {
   const on = { today: true }, B = block;
   return inOrder([
-    { id: 'today', name: 'Today', icon: 'sun', color: 'coral', builtin: true, blocks: [B('summary', 'Day summary'), B('week', 'Week'), B('cards', 'Right now'), B('due', 'Up next'), B('didrow', NEW.didrow), B('schedule', 'Schedule'), B('donelist', NEW.donelist), B('coming', 'Coming up'), B('anytime', 'Anytime tasks'), B('grid', NEW.grid), B('notes', 'Notes')] },
+    { id: 'today', name: 'Today', icon: 'sun', color: 'coral', builtin: true, blocks: [B('summary', 'Day summary'), B('week', 'Week'), pause(), B('cards', 'Right now'), B('due', 'Up next'), B('didrow', NEW.didrow), B('schedule', 'Schedule'), B('donelist', NEW.donelist), B('coming', 'Coming up'), B('anytime', 'Anytime tasks'), B('grid', NEW.grid), B('notes', 'Notes')] },
     { id: 'work', name: 'Work', icon: 'case', color: 'amber', builtin: true, blocks: [B('focus', 'Working on'), B('pins', 'Pinned'), B('tasks', 'Tasks and projects'), B('anytime', 'Anytime tasks'), B('projects', 'Simple tasks', on), B('pomos', 'Pomodoros'), B('worklog', 'Work log'), B('timer', 'Focus timer')] },
     { id: 'calendar', name: 'Calendar', icon: 'cal', color: 'peach', builtin: true, blocks: [B('calendar', 'Calendar'), B('monthlist', 'This month')] },
     { id: 'life', name: 'Life', icon: 'heart', color: 'sage', builtin: true, blocks: [B('pins', 'Top 3'), B('latest', 'Notes'), B('area', 'Fitness', { ...on, chart: true }), B('area', 'Creativity', on), B('area', 'Fun', on), B('area', 'Chores', on), B('area', 'Admin', on), B('anytime', 'Anytime tasks'), B('lists', 'Lists')] },
@@ -200,9 +207,11 @@ export function tidy(raw) {
   if (!(raw.v >= 13)) upgrade13(tabs);
   if (!(raw.v >= 14)) upgrade14(tabs);
   if (!(raw.v >= 15)) upgrade15(tabs);
+  if (!(raw.v >= 19)) upgrade19(tabs);
   S.entries = clean(raw.entries, ENTRY, x => ({ date: date(x.date) || today() }));
   for (const [k, v] of Object.entries(obj(raw.days))) if (isDate(k) && v && typeof v === 'object') {
     S.days[k] = {};
+    if (Array.isArray(v.off) && v.off.length) S.days[k].off = [...new Set(v.off.filter(id => typeof id === 'string').map(id => id.slice(0, 80)))].slice(0, 200);
     if (Array.isArray(v.schedule)) S.days[k].schedule = sched(v.schedule);
     if (Array.isArray(v.score)) S.days[k].score = arr(v.score).map(g => ({ name: str(g.name, 40), color: Object.hasOwn(COLORS, g.color) ? g.color : 'amber', done: num(g.done, 0, 1e4, 0), all: int(g.all, 0, 1e4, 0) }));
   }

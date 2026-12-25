@@ -1,7 +1,7 @@
 // Tasks without a date: a tile on Today, Work and Life, the page it opens, and the window that picks a day.
 import { S } from '../db.js';
 import { html, $, A, F, BLOCKS, PAGES, tile, card, check, ib, empty, addForm, commit, undoable, show, close, values, fields, item, ui, col, md, time, render } from '../ui.js';
-import { today, addDays, byTodo, isTask, projectOf, dayOf, planFor, hm, listOf, backToList } from '../logic.js';
+import { today, addDays, byTodo, isTask, projectOf, dayOf, planFor, hm, listOf, backToList, daysBetween, nextMonday } from '../logic.js';
 import { newTodo, whenText, adminOf } from './todo.js';
 
 const home = x => (isTask(x) ? S.tabs.find(t => t.id === 'work') : S.tabs.find(t => t.blocks.some(b => b.id === x.block)));
@@ -31,19 +31,22 @@ F.anytime = (v, k) => { if (v.title) { newTodo({ title: v.title, ...(k === 'work
 
 /* pick a day */
 const name = d => (d === today() ? 'today' : d === addDays(today(), 1) ? 'tomorrow' : md(d));
+// Saving says so with Undo, unless the window that asked for the day (Plan today) shows that itself.
+const keep = (...a) => { const f = ui.keep || undoable; ui.keep = null; f(...a); };
 function put(x, day, at, due = x.due) {
   const y = { ...x, due }, moved = planFor(y, day, at), was = dayOf(x), had = x.due && x.due !== today();
-  const l = !day && listOf(S, x.want); undoable(l ? `${x.title}: back on ${l.title}` : day ? `${x.title}: ${name(day)}${at ? ` at ${time(at)}` : ''}${moved && had ? '. Its due date moved too' : ''}` : `${x.title}: no date`, () => { const k = item(x.id); k.due = due; planFor(k, day, at); if (!day) backToList(S, k); }, dates(was, dayOf(y)));
+  const l = !day && listOf(S, x.want); keep(l ? `${x.title}: back on ${l.title}` : day ? `${x.title}: ${name(day)}${at ? ` at ${time(at)}` : ''}${moved && had ? '. Its due date moved too' : ''}` : `${x.title}: no date`, () => { const k = item(x.id); k.due = due; planFor(k, day, at); if (!day) backToList(S, k); }, dates(was, dayOf(y)));
 }
+const monday = () => daysBetween(today(), nextMonday(today()));
 A.plan = id => {
-  const x = item(id), d = dayOf(x);
+  ui.keep = null; const x = item(id), d = dayOf(x);
   show('When will you do it?', html`<p>${x.title}</p>${d ? html`<p class="mut sm">Now: ${whenText(x)}</p>` : ''}
-    <div class="add">${[['0', 'Today'], ['1', 'Tomorrow']].map(([n, t]) => html`<button class="btn" data-a="planOn" data-x="${id}|${n}">${t}</button>`)}${d ? html`<button class="btn" data-a="planOn" data-x="${id}|">No date</button>` : ''}</div>
+    <div class="add" style="flex-wrap:wrap">${[['0', 'Today'], ['1', 'Tomorrow'], ...(monday() > 1 ? [[monday(), 'Monday']] : [])].map(([n, t]) => html`<button class="btn" data-a="planOn" data-x="${id}|${n}">${t}</button>`)}${d ? html`<button class="btn" data-a="planOn" data-x="${id}|">No date</button>` : ''}</div>
     <form data-f="plan" data-x="${id}" style="margin-top:14px">${fields([{ name: 'day', label: 'Another day', type: 'date', value: x.plan }, { name: 'at', label: 'Time (optional)', type: 'time', value: x.at }, { name: 'due', label: 'Due date (optional)', type: 'date', value: x.due }])}<div class="fa"><button class="btn p">Save</button></div></form>`);
 };
 A.planOn = v => { const [id, n] = v.split('|'), f = $('#dlg').open && $('#dlg form[data-f=plan]'), at = f ? values(f).at.slice(0, 5) : ''; close(); put(item(id), n === '' ? '' : addDays(today(), +n), at); };
 F.plan = (v, id) => {
   const x = item(id), at = v.at.slice(0, 5); close();
   if (v.day) return void put(x, v.day, at, v.due);
-  const was = dayOf(x); undoable(v.due ? `${x.title}: due ${name(v.due)}${at ? ` at ${time(at)}` : ''}` : `${x.title}: no date`, () => { const k = item(id); planFor(k, ''); if (v.due) { k.due = v.due; if (at) k.at = at; } }, dates(was, v.due));
+  const was = dayOf(x); keep(v.due ? `${x.title}: due ${name(v.due)}${at ? ` at ${time(at)}` : ''}` : `${x.title}: no date`, () => { const k = item(id); planFor(k, ''); if (v.due) { k.due = v.due; if (at) k.at = at; } }, dates(was, v.due));
 };

@@ -7,7 +7,7 @@ const eq = assert.deepEqual;
 const did = (S, ref, ...dates) => dates.forEach(date => S.entries.push({ id: L.uid(), kind: 'did', itemId: ref, date, note: '', mins: 0 }));
 const todo = o => ({ id: L.uid(), kind: 'todo', title: 'x', block: '', due: '', pri: 0, done: '', note: '', top: '', topAt: 0, ...o });
 const areas = S => S.tabs.find(t => t.id === 'life').blocks.filter(b => b.type === 'area');
-const DAY = ['summary', 'week', 'cards', 'due', 'didrow', 'schedule', 'donelist', 'coming', 'anytime', 'grid', 'notes'];
+const DAY = ['summary', 'week', 'pause', 'cards', 'due', 'didrow', 'schedule', 'donelist', 'coming', 'anytime', 'grid', 'notes'];
 
 test('dates cross daylight saving, months and years', () => {
   eq(L.addDays('2026-03-07', 2), '2026-03-09'); eq(L.addDays('2026-10-31', 2), '2026-11-02');
@@ -126,7 +126,7 @@ test('version 1 data upgrades without losing anything', () => {
   old.tabs[0].blocks = T(['summary', 'week', 'cards', 'due', 'schedule', 'coming', 'notes']); old.tabs[2].blocks = old.tabs[2].blocks.slice(0, -3);
   old.entries = [{ id: 'd', kind: 'did', date: '2026-12-28', ref: 'gym', note: 'legs', mins: 45 }];
   old.items = [{ id: 'gym', kind: 'rhythm', title: 'Gym', per: 'week', n: 3, block: areas(old)[0].id, from: '2026-12-24' }];
-  const S = tidy(old); eq(S.v, 18); eq(S.entries[0].itemId, 'gym'); eq(L.didDates(S, 'gym'), ['2026-12-28']);
+  const S = tidy(old); eq(S.v, 19); eq(S.entries[0].itemId, 'gym'); eq(L.didDates(S, 'gym'), ['2026-12-28']);
   eq(S.tabs[0].blocks.map(b => b.type), DAY);
   eq([S.tabs[0].blocks[1].id, S.tabs[2].blocks.at(-1).type, S.tabs[2].blocks.length], ['week1', 'lists', 8]); eq(tidy(S), S);
   old.tabs[0].blocks = T(['notes', 'due', 'summary']); eq(tidy(old).tabs[0].blocks.slice(0, 3).map(b => b.type), ['notes', 'due', 'summary']);
@@ -134,8 +134,8 @@ test('version 1 data upgrades without losing anything', () => {
 test('version 2 days gain the checklist near the top, unless the order was customised', () => {
   const old = JSON.parse(JSON.stringify(blank())), T = types => types.map(type => ({ id: type + '1', type, title: type === 'didrow' ? 'I did this' : 'x', today: false })); old.v = 2;
   const was = ['summary', 'week', 'top3', 'schedule', 'due', 'didrow', 'cards', 'donelist', 'coming', 'grid', 'notes'];
-  old.tabs[0].blocks = T(was); const b = tidy(old).tabs[0].blocks; eq(b.map(x => x.type), DAY); eq(b[4].title, 'Quick log');
-  old.tabs[0].blocks = T(was.toReversed()); eq(tidy(old).tabs[0].blocks.map(x => x.type).filter(k => k !== 'anytime'), was.toReversed().filter(k => k !== 'top3'));
+  old.tabs[0].blocks = T(was); const b = tidy(old).tabs[0].blocks; eq(b.map(x => x.type), DAY); eq(b[5].title, 'Quick log');
+  old.tabs[0].blocks = T(was.toReversed()); eq(tidy(old).tabs[0].blocks.map(x => x.type).filter(k => !['anytime', 'pause'].includes(k)), was.toReversed().filter(k => k !== 'top3'));
 });
 test('a one-time to-do becomes an activity with a separate tick per date, and is never due', () => {
   const S = blank(), a = areas(S)[1].id;
@@ -259,8 +259,8 @@ test('spending adds up by week, month and year, for everything or one category',
 test('version 13: Today leads with one thing to do; a chosen order and chosen names stay', () => {
   const was = ['summary', 'week', 'didrow', 'cards', 'due', 'donelist', 'schedule', 'coming', 'anytime', 'grid', 'notes'], old = JSON.parse(JSON.stringify(blank())); old.v = 12;
   const names = { didrow: 'Log an activity', cards: 'Work', due: 'My list' }, T = l => l.map(type => ({ id: type + '1', type, title: names[type] || 'x', today: false })), day = S => S.tabs.find(t => t.id === 'today').blocks;
-  old.tabs[0].blocks = T(was); const S = tidy(old); eq(day(S).map(b => b.type), DAY); eq(['didrow', 'cards', 'due'].map(k => day(S).find(b => b.type === k).title), ['Quick log', 'Right now', 'My list']); eq(day(S).length, was.length); eq(tidy(S), S);
-  old.tabs[0].blocks = T(was.toReversed()); eq(day(tidy(old)).map(b => b.type), was.toReversed());
+  old.tabs[0].blocks = T(was); const S = tidy(old); eq(day(S).map(b => b.type), DAY); eq(['didrow', 'cards', 'due'].map(k => day(S).find(b => b.type === k).title), ['Quick log', 'Right now', 'My list']); eq(day(S).length, was.length + 1); eq(tidy(S), S);
+  old.tabs[0].blocks = T(was.toReversed()); eq(day(tidy(old)).map(b => b.type).filter(k => k !== 'pause'), was.toReversed());
 });
 test('right now: timed things, the current task, what is due, pins, then anytime', () => {
   const S = blank(), now = '2026-12-24', ids = at => L.nextUp(S, now, at).map(x => x.id), fit = areas(S)[0].id; eq(ids('10:00'), []);

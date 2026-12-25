@@ -2,7 +2,7 @@
 import { S } from '../db.js';
 import { html, A, F, $, BLOCKS, icon, ib, lookFor, areaColor, col, show, close, fields, values, item, add, commit, undoable, since, ui, md } from '../ui.js';
 import { pebble } from '../climb.js';
-import { today, weekOf, didDates, hm, sameName, logDid, askOf, counts, times, unitOf, round2, asksMore, amountText, amountsFor, whatOf, lately, quickTiles, setTiles, showTile, hideTile } from '../logic.js';
+import { today, weekOf, didDates, hm, sameName, logDid, askOf, counts, times, unitOf, round2, asksMore, usePlan, planOf, amountText, amountsFor, whatOf, lately, quickTiles, setTiles, showTile, hideTile } from '../logic.js';
 import { actDay, askFields, readAsk, timeFields, readTime, costFields } from './todo.js';
 import { areas, tick } from './rhythm.js';
 import { didOther } from './day.js';
@@ -41,8 +41,8 @@ A.tilePick = x => { const [k, n] = x.split('|'), i = box(k); i.value = +i.value 
 A.tileSay = t => { const i = box('note'), v = i.value.trim(); i.value = v && !v.includes(t) ? `${v}, ${t}` : t; };
 function log(id, v) {
   const r = item(id), d = actDay(), e = onDay(id, d), note = v.note || '', n = round2(Math.min(1e5, Math.max(0, +v.n || 0))), mins = Math.min(1440, Math.max(0, Math.round(+v.mins || 0)));
-  close(); if (!n && !mins && !note) return e ? undefined : tick(id);
-  ui.justDid = id; undoable(`${r.title}: ${said(r, { n, mins, note })}${d === today() ? '' : ` on ${md(d)}`}`, () => { logDid(S, item(id), d, note, mins, true, n); }, since(d), ['Add details', () => A.didNote(onDay(id, d)?.id)]);
+  close(); if (!n && !mins && !note) return !e ? tick(id) : planOf(S, r, d) ? undoable(`${r.title}: done`, () => { usePlan(S, item(id), d); }, since(d)) : undefined;
+  ui.justDid = id; undoable(`${r.title}: ${said(r, { n, mins, note })}${d === today() ? '' : ` on ${md(d)}`}`, () => { logDid(S, item(id), d, note, mins, true, n); usePlan(S, item(id), d); }, since(d), ['Add details', () => A.didNote(onDay(id, d)?.id)]);
 }
 A.tileAmt = x => { const [id, n] = x.split('|'); log(id, { [counts(item(id)) ? 'n' : 'mins']: n }); };
 F.tileLog = (v, id) => { log(id, v); };

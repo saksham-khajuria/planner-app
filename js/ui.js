@@ -70,10 +70,12 @@ export function toast(msg, label, fn, ms = 6000, also) {
   t.className = 'on'; clearTimeout(timer); if (ms) timer = setTimeout(hush, ms);
 }
 // Make a change that can be taken back until the next change. `also` adds a second button, as [label, action].
-export function undoable(msg, fn, dates = [], also) {
+export function undoable(msg, fn, dates = [], also) { toast(msg, 'Undo', change(fn, dates), 6000, also); }
+// The same without the message: returns what takes it back.
+export function change(fn, dates = []) {
   const before = structuredClone(S); fn(); commit(...dates); const after = structuredClone(S);
   // Only this change is taken back: another device's changes may have arrived since.
-  toast(msg, 'Undo', () => { const rev = S.rev; replace({ ...merge(after, before, S), undo: before.undo, rev }); commit(...dates); }, 6000, also);
+  return () => { const rev = S.rev; replace({ ...merge(after, before, S), undo: before.undo, rev }); commit(...dates); };
 }
 
 /* ---------- dialogs ---------- */

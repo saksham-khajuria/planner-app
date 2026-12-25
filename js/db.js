@@ -1,6 +1,6 @@
 // One saved record in the phone's own IndexedDB. The name is unique because all of this account's Pages sites share an origin.
 import { blank, tidy } from './state.js';
-import { today, saveScore } from './logic.js';
+import { today, saveScore, focusOf } from './logic.js';
 
 const NAME = 'planner-app-v1', STORE = 'data';
 export let S = blank();
@@ -35,7 +35,7 @@ export async function load() { const raw = await get('state'); if (raw) { S = ti
 // Pick up changes made in another open copy of the app.
 export async function refresh() { await queue; const raw = await get('state'), c = await get('cloud'); if (raw && raw.rev > S.rev) { S = tidy(raw); cloud = c || null; return true; } return false; }
 export function save(...dates) {
-  const now = today();
+  const now = today(); if (S.focus && !focusOf(S, now)) S.focus = '';
   for (const d of new Set([...dates, now])) saveScore(S, d, now);
   S.rev++; onSave();
   return both();

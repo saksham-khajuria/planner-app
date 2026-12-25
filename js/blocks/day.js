@@ -4,9 +4,10 @@ import { lookFor, areaColor, html, $, A, F, BLOCKS, PAGES, tile, card, check, ic
 import { bar, weekHead } from '../charts.js';
 import { scene, pebble, slope, phaseOf } from '../climb.js';
 import { theme } from '../looks.js';
-import { today, addDays, weekOf, weekStart, monthOf, addMonths, monthDays, pct, dayGroups, scoreOf, tabItems, scheduleFor, eventsOn, onDay, doneOn, tally, markers, didDates, rhythmText, pomosOn, isTask, openTasks, projectOf, progress, workOn, workText, todoOn, byTodo, hm, timeOn, dayOf, carried, doneIn, spanRange, spanMove, daysBetween, uid, activityFor, logDid, setCost, logCost, cents, listOf, addWants } from '../logic.js';
+import { today, addDays, weekOf, weekStart, monthOf, addMonths, monthDays, pct, dayGroups, scoreOf, tabItems, scheduleFor, eventsOn, onDay, doneOn, tally, markers, didDates, rhythmText, pomosOn, isTask, openTasks, projectOf, progress, workOn, workText, todoOn, byTodo, hm, timeOn, dayOf, carried, doneIn, spanRange, spanMove, daysBetween, uid, activityFor, logDid, setCost, logCost, cents, listOf, addWants, todayList } from '../logic.js';
 import { newTodo, timeFields, readTime, costFields, readCost, costText, actDay } from './todo.js';
 import { showing } from './now.js';
+import { hhmm } from './plan.js';
 import { eventRow, newEvent, newEventItem } from './general.js';
 
 const NONE = 'Nothing planned yet. Tap + to add.';
@@ -51,14 +52,15 @@ export function dueList() {
   const seen = new Set(), l = S.tabs.flatMap(t => tabItems(S, t, ui.sel, today()).map(i => ({ ...i, color: t.color, tab: t.name }))).filter(i => !seen.has(i.key) && seen.add(i.key));
   // The top 3 has its own card, and anything finished is listed under Done, where it can be unticked.
   const list = l.filter(i => (i.kind === 'todo' ? i.day && (!onToday('top3') || item(i.x).top !== ui.sel) : i.kind !== 'rhythm' || (!i.on && ui.sel >= today()))), top = showing();
-  return { rest: list.filter(i => i.x !== top && !i.on) };
+  const order = ui.sel === today() ? todayList(S, today(), hhmm()).map(x => x.id) : [], rank = i => (order.indexOf(i.x) + 1 || 1e4);
+  return { rest: list.filter(i => i.x !== top && !i.on).sort((a, b) => rank(a) - rank(b)) };
 }
 BLOCKS.due = { name: 'Due', desc: 'Tasks, to-dos and activities due on the day', render: b => {
   const { rest } = dueList(), cut = ui.allDue ? rest : rest.slice(0, 4); // the card above already shows one
   if (!rest.length && !(S.next && ui.sel === today() && S.next.date < today())) return ''; // nothing due: no empty card
   const step = S.next && ui.sel === today() && S.next.date < today() ? html`<div class="notice" style="margin-bottom:8px;padding:12px 16px"><span><b class="lab">Start here</b><br>${S.next.text}</span></div>` : '';
   const tick = i => (future() && i.kind !== 'todo' ? html`<span class="ck" style="opacity:.35"></span>` : check(i.on, i.a, i.x, i.title));
-  return card(b, html`${step}${rest.length ? html`<ul>${cut.map(i => html`<li class="row ${i.on ? 'done' : ''}" style="${col(i.color)}">${tick(i)}<button class="t" data-a="${i.task ? 'page' : i.kind === 'todo' ? 'editTodo' : i.kind === 'rhythm' ? 'editRhythm' : i.a}" data-x="${i.task ? 'task|' : ''}${i.x}" ${future() && ['counter', 'rating', 'tracker'].includes(i.kind) ? html`disabled` : ''}><span class="tx">${i.title}</span><small>${i.tab}${i.sub ? ' · ' + i.sub : ''}${i.kind === 'todo' ? dayText(i) : ''}</small>${i.note ? html`<small class="note">${i.note}</small>` : ''}</button>${i.kind === 'todo' && !i.on ? ib('cal', `Pick another day for ${i.title}`, 'plan', i.x) : ''}</li>`)}</ul>${rest.length > 4 ? html`<button class="btn" data-a="allDue">${ui.allDue ? 'Show fewer' : `Show ${rest.length - 4} more`}</button>` : ''}` : ''}`, rest.length ? html`<span class="mut sm num">${rest.length}</span>` : '');
+  return card(b, html`${step}${rest.length ? html`<ul>${cut.map(i => html`<li class="row ${i.on ? 'done' : ''}" style="${col(i.color)}">${tick(i)}<button class="t" data-a="${i.task ? 'page' : i.kind === 'todo' ? 'editTodo' : i.kind === 'rhythm' ? 'editRhythm' : i.a}" data-x="${i.task ? 'task|' : ''}${i.x}" ${future() && ['counter', 'rating', 'tracker'].includes(i.kind) ? html`disabled` : ''}><span class="tx">${i.title}</span><small>${i.tab}${i.sub ? ' · ' + i.sub : ''}${i.kind === 'todo' ? dayText(i) : ''}</small>${i.note ? html`<small class="note">${i.note}</small>` : ''}</button>${i.kind === 'todo' && !i.on ? ib('cal', `Pick another day for ${i.title}`, 'plan', i.x) : ''}</li>`)}</ul>${rest.length > 4 ? html`<button class="btn" data-a="allDue">${ui.allDue ? 'Show fewer' : `Show ${rest.length - 4} more`}</button>` : ''}` : ''}`, html`<div class="acts">${rest.length ? html`<span class="mut sm num">${rest.length}</span>` : ''}${ui.sel === today() ? html`<button class="btn" data-a="planDay">Change</button>` : ''}</div>`);
 } };
 
 /* schedule: time blocks and events, both tickable */

@@ -2,6 +2,7 @@
 import { S } from '../db.js';
 import { html, icon, col, check, cash, time, md, fmt, ui, item, plural, ib } from '../ui.js';
 import { today, topFor, scoreOf, dayGroups, carried, scheduleFor, eventsOn, doneOn, pomosOn, workOn, workText, timerLeft, openTasks, byTodo, progress, spentIn, moneyFor, billPaid, billDue, didDates, nextDue, weekOf, streak, trackOn, countFor, rateFor, pct, daysBetween, addDays, monthOf, isTask, listOf, tripText } from '../logic.js';
+import { line } from './pause.js';
 import { pick } from './now.js';
 import { dueList } from './day.js';
 import { pinnedFor } from './pins.js';
@@ -19,6 +20,7 @@ const list = (ic, l, none, c) => ({ ic, c, ...(l.length ? { big: l.length, sub: 
 // big: a number or short word. text: a sentence. Either way `sub` is the line below. go: what a tap opens, if not the block itself.
 export const SMALL = {
   summary: () => { const n = carried(S, ui.sel).length; return { ic: 'sun', c: 'coral', big: `${scoreOf(dayGroups(S, ui.sel, today())) || 0}%`, sub: n ? `${plural(n, 'thing')} done` : 'Nothing done yet', go: ['dayScore', ''] }; },
+  pause: () => (ui.sel !== today() ? null : { ic: 'target', text: line().join(''), go: ['planDay', ''] }),
   cards: () => { if (ui.sel !== today()) return null; const x = pick(); if (!x) return { ic: 'target', text: 'All clear' }; const act = { task: 'finish', todo: 'todo', habit: 'did', slot: 'slot', event: 'event' }[x.kind], trip = x.item.list && listOf(S, x.item.list), step = x.kind === 'task' && x.item.subs?.find(s => !s.done); return { ic: 'target', text: step ? step.title : x.item.title, sub: trip ? tripText(S, x.item) : step ? x.item.title : '', ...(trip ? { go: ['page', `lists|${trip.id}`] } : {}), act: trip ? '' : step ? check(false, 'step', `${x.id}|${step.id}`, step.title) : check(false, act, x.id, x.item.title) }; },
   due: () => list('list', dueList().rest, 'Nothing else due', 'amber'),
   didrow: () => { const n = S.entries.filter(e => e.kind === 'did' && e.date === ui.sel).length; return { ic: 'check', big: n, sub: ui.sel === today() ? 'logged today' : 'logged', act: ib('plus', 'Add to Quick log', 'tileNew') }; },

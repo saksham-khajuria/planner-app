@@ -1,7 +1,7 @@
 import { S } from '../db.js';
 import { html, A, F, BLOCKS, card, check, ib, icon, time, empty, addForm, commit, undoable, toast, edit, form, cash, close, item, add, ui, col, md, plural, render } from '../ui.js';
 import { bar } from '../charts.js';
-import { today, byTodo, PRI, pct, topFor, isTask, pruneProject, activityFor, logDid, hm, dayOf, catsOf, setCost, logCost, moveCost, guessCat, askOf, setAsk, counts, unitOf, costId, listOf, backToList } from '../logic.js';
+import { today, byTodo, PRI, pct, topFor, isTask, pruneProject, activityFor, logDid, hm, dayOf, catsOf, setCost, logCost, moveCost, guessCat, askOf, setAsk, counts, unitOf, costId, listOf, backToList, asksMore } from '../logic.js';
 
 const PCOL = ['', 'sage', 'peach', 'coral'];
 export const actDay = () => (ui.sel > today() ? today() : ui.sel); // ticks on a future day count for today
@@ -42,6 +42,7 @@ A.todo = id => { const x = item(id), from = listOf(S, x.list || x.want);
   if (from && x.list && !x.done) return A.tripDone(x.list); // a grocery day: ask what it cost, then empty the list
   if (from && x.done) return undoable(`${x.title}: not done${x.want ? `, back on ${from.title}` : ''}`, () => { backToList(S, item(id)); }, [x.done, dayOf(x)].filter(k => k && k <= today()));
    if (isTask(x)) return A[x.done ? 'reopen' : 'finish'](id); const d = actDay(), was = x.done, r = !was && activityFor(S, x);
+  if (r && asksMore(r) && !x.mins && !x.note && !x.cost && dayOf(x) && dayOf(x) <= d) return A.tile(r.id); // it has questions of its own
   if (r) return undoable(`${x.title}: done${x.mins ? `, ${hm(x.mins)}` : ''}${costText(x)}`, () => { S.items = S.items.filter(i => i !== x); logDid(S, r, d, x.note, x.mins, true); moveCost(S, x, S.entries.find(e => e.kind === 'did' && e.itemId === r.id && e.date === d)); }, [d, dayOf(x)].filter(k => k && k <= today()), ['Add details', () => A.didNote(S.entries.find(e => e.kind === 'did' && e.itemId === r.id && e.date === d)?.id)]); // a planned activity becomes a record
   undoable(was ? `${x.title}: not done` : `${x.title}: done${costText(x)}`, () => { x.done = was ? '' : d; logCost(S, x); }, [d, was, dayOf(x)].filter(k => k && k <= today()), was || x.cost ? null : ['Add price', () => A.price(id)]); };
 A.didIt = id => { close(); A.todo(id); }; // the button in the editor

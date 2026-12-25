@@ -1,6 +1,6 @@
 // Turns pasted commands into changes. Plain code: no AI, no network. It works on a copy, so a preview changes nothing.
-import { counts, unitOf, whatOf, quickTiles, isTask, finishTask, logCost, finishTrip, listOf, wantsIn, isDate, isTime, today as realToday, uid, topFor, countFor, billPaid, cents, catsOf, catName, PRI, monthOf, pruneProject, spanOf, hm } from './logic.js';
-import { Problem, fail, heading, readLine, parseTime } from './paste.js';
+import { sameName, choose, focusOf, workLater, planFor, dayOf, planOf, notToday, putOff, findList, toList, counts, unitOf, whatOf, quickTiles, isTask, finishTask, logCost, finishTrip, listOf, wantsIn, isDate, isTime, today as realToday, uid, topFor, countFor, billPaid, cents, catsOf, catName, PRI, monthOf, pruneProject, spanOf, hm } from './logic.js';
+import { Problem, fail, heading, readLine, parseTime, parseWhen } from './paste.js';
 import { tidyNotify, GAPS, LEADS } from './remind.js';
 
 
@@ -101,6 +101,22 @@ const COMMANDS = {
     const a = amount(amt), x = extras(p, ['on'], now), c = catName(S, need(cat, 'category')), made = catsOf(S).includes(c) ? '' : ', new category';
     S.entries.push({ id: uid(), kind: 'expense', date: x.date, title: x.rest.join(', ') || c, amount: a, cat: c });
     return [`Spent ${a.toFixed(2)} on ${x.rest.join(', ') || c} (${c}${made})${when(x.date, now)}`];
+  },
+  now(S, [name, ...p], now) {
+    none(p); if (/^(off|none|nothing)$/i.test(need(name, 'what to do now'))) { S.focus = ''; return ['Right now: nothing picked']; }
+    const x = find(S.items.filter(i => (i.kind === 'todo' && !i.done) || (i.kind === 'rhythm' && !S.items.some(t => t.kind === 'todo' && !t.done && t.block === i.block && sameName(t.title, i.title)))), name, 'to-do, task or activity'); if (S.focus === x.id && focusOf(S, now)) return [`Already right now: ${x.title}`];
+    choose(S, x.id, now, new Date().toTimeString().slice(0, 5)); return [`Right now: ${x.title}`, now];
+  },
+  later(S, [name, date, ...p], now) {
+    none(p); const w = parseWhen(need(date, 'day'), now); if (!w || w.date <= now) fail(`"${date}" is not a later day like Dec 28, 2026`);
+    if (/^(all )?work$/i.test(need(name, 'what to move'))) { const n = workLater(S, now, w.date); return [n ? `${n} work task${n > 1 ? 's' : ''} moved to ${w.date}` : 'No work left on today', now]; }
+    const x = find(S.items.filter(i => i.kind === 'todo' && !i.done), name, 'open to-do or task'); if (dayOf(x) === w.date) return [`Already there: ${x.title}, ${w.date}`]; planFor(x, w.date, w.time); return [`${x.title}: moved to ${w.date}`, now];
+  },
+  skip(S, [name, ...p], now) { none(p); const x = find(S.items.filter(i => i.kind === 'rhythm'), name, 'activity'), t = planOf(S, x, now); if (t) notToday(S, t.id, now); putOff(S, now, x.id); return [`${x.title}: not today`, now]; },
+  move(S, [name, to, ...p], now) {
+    none(p); const l = findList(S, need(to, 'list')) || fail(`No list called "${to}". Yours: ${S.lists.map(k => k.title).join(', ') || 'none yet'}`), open = S.items.filter(i => i.kind === 'todo' && !i.done && !i.list);
+    if (!open.some(x => sameName(x.title, need(name, 'to-do'))) && wantsIn(S, l.id).some(x => sameName(x.title, name))) return [`Already on ${l.title}: ${name}`];
+    const x = find(open, name, 'open to-do or task'); toList(S, x, l); return [`${x.title}: on ${l.title}`, now];
   },
   notify(S, [what, value, ...p]) {
     none(p); const k = need(what, 'what to set: morning, nudge, evening or before').toLowerCase(), v = need(value, 'value').toLowerCase(), c = tidyNotify(S.settings.notify), off = /^(off|no|never|none)$/.test(v);
@@ -218,6 +234,12 @@ Money: a purchase that is not on a list and is not something I did, one line eac
 - [x] Money - 12.50 - Category - What it was - Time: ${say(on(-1))}
 Focus sessions
 - [x] Pomodoro - 5
+Planning today: Today shows one thing right now and what is up next. To put something on today, write its [ ] line with Plan and today's date, also for an activity such as Gym. Other changes, only when I ask:
+now | Gym   (do this one now; "now | off" lets the app pick)
+later | work | ${say(on((8 - on(0).getDay()) % 7 || 7))}   (a day off: moves every work task on today to that day)
+later | Renew passport | ${tomorrow}   (one thing to another day)
+skip | Gym   (an activity that is due, but not today)
+move | Renew passport | Want to do   (off my to-dos and onto one of my lists)
 Notifications: my phone gets a summary in the morning, nudges while things are open, and a reminder before and at the time of anything that has one. So "remind me at 3 PM" is a [ ] line with Plan and that time. Only when I ask to change them:
 notify | morning | 7:30 AM   (or off)
 notify | nudge | 4   (every 2, 3, 4 or 6 hours, or off)
