@@ -1,6 +1,7 @@
 // Turns pasted commands into changes. Plain code: no AI, no network. It works on a copy, so a preview changes nothing.
 import { counts, unitOf, whatOf, quickTiles, isTask, finishTask, logCost, finishTrip, listOf, wantsIn, isDate, isTime, today as realToday, uid, topFor, countFor, billPaid, cents, catsOf, catName, PRI, monthOf, pruneProject, spanOf, hm } from './logic.js';
-import { Problem, fail, heading, readLine } from './paste.js';
+import { Problem, fail, heading, readLine, parseTime } from './paste.js';
+import { tidyNotify, GAPS, LEADS } from './remind.js';
 
 
 export function find(list, name, what) {
@@ -100,6 +101,12 @@ const COMMANDS = {
     const a = amount(amt), x = extras(p, ['on'], now), c = catName(S, need(cat, 'category')), made = catsOf(S).includes(c) ? '' : ', new category';
     S.entries.push({ id: uid(), kind: 'expense', date: x.date, title: x.rest.join(', ') || c, amount: a, cat: c });
     return [`Spent ${a.toFixed(2)} on ${x.rest.join(', ') || c} (${c}${made})${when(x.date, now)}`];
+  },
+  notify(S, [what, value, ...p]) {
+    none(p); const k = need(what, 'what to set: morning, nudge, evening or before').toLowerCase(), v = need(value, 'value').toLowerCase(), c = tidyNotify(S.settings.notify), off = /^(off|no|never|none)$/.test(v);
+    const clock = () => { const t = parseTime(v); return t || fail(`"${value}" is not a time like 8:00 AM`); }, pick = (l, unit) => { const n = off ? 0 : +(/^\d+/.exec(v)?.[0] ?? NaN); return l.includes(n) ? n : fail(`Choose ${l.filter(Boolean).join(', ')} ${unit}, or off`); };
+    if (k === 'morning') { if (off) c.sum = false; else { c.am = clock(); c.sum = true; } } else if (k === 'evening') c.pm = clock(); else if (k === 'nudge') c.gap = pick(GAPS, 'hours'); else if (k === 'before') c.lead = pick(LEADS, 'minutes'); else fail('Set morning, nudge, evening or before');
+    S.settings.notify = c; return [`Notifications: ${{ morning: c.sum ? `summary at ${c.am}` : 'no morning summary', evening: `no nudges after ${c.pm}`, nudge: c.gap ? `a nudge every ${c.gap} hours while things are open` : 'no nudges', before: c.lead ? `${c.lead} minutes before, and at the time` : 'only at the time' }[k]}`];
   },
   paid(S, [name, ...p], now) {
     none(p); const b = find(S.items.filter(i => i.kind === 'bill'), name, 'bill'), m = monthOf(now);
@@ -211,6 +218,11 @@ Money: a purchase that is not on a list and is not something I did, one line eac
 - [x] Money - 12.50 - Category - What it was - Time: ${say(on(-1))}
 Focus sessions
 - [x] Pomodoro - 5
+Notifications: my phone gets a summary in the morning, nudges while things are open, and a reminder before and at the time of anything that has one. So "remind me at 3 PM" is a [ ] line with Plan and that time. Only when I ask to change them:
+notify | morning | 7:30 AM   (or off)
+notify | nudge | 4   (every 2, 3, 4 or 6 hours, or off)
+notify | evening | 10:00 PM   (no nudges after this)
+notify | before | 5   (minutes before: 5, 10, 15, 30 or 60, or off)
 ${trackers.length ? 'log | Tab | Tracker | number\n' : ''}${bills.length ? 'paid | Bill name\n' : ''}
 SOMETHING I DID THAT IS NOT UNDER MY NAMES
 If I give a price, or it is plainly an errand such as a haircut, it is a one-off: do not ask. Otherwise ask: "Is X a one-off, or something you will do again?" One-off: a finished to-do, [x] Life - Area > Title. Again: a new Activity in the area that fits best. Skip the question if I already said, or if I ask you to add it as an activity.${fun ? `

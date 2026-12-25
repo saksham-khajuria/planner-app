@@ -2,7 +2,7 @@
 
 A personal planner for the iPhone Home Screen and the laptop. Plain HTML, CSS and JavaScript: no framework and no build step.
 
-Everything you enter is saved on your device first, so it works offline. If you sign in, it also syncs through a private Supabase project, and that is the only other address the page may contact.
+Everything you enter is saved on your device first, so it works offline. If you sign in, it also syncs through a private Supabase project, and that is the only other address the page may contact. Notifications are optional and come from there too.
 
 ## Use it
 
@@ -32,6 +32,8 @@ npm run stamp                 # run before every push: updates the offline file 
 - Three themes, picked under menu → Theme and saved per device: Sisyphus (light or dark), Sidetrack and Shade (one mode each). `js/hero.js` draws Sidetrack and `js/shade.js` draws Shade, both original characters, with one scene per page in `ART`; a new kind in `PAGES` needs a scene in each. `js/looks.js` lists what each one shows and says, and their styles are under `[data-theme=hero]` and `[data-theme=shade]`.
 - Sync: `js/merge.js` joins two copies by comparing both with the last one they shared, `js/sync.js` talks to the server, and `js/cloud.js` is the screen. The shared copy is always saved together with the planner. `tools/supabase.sql` sets up the table.
 - `js/config.js` holds the project address and publishable key, which are public by design. `npm run stamp` copies the address into the page's security policy. Never commit a secret key.
+- Notifications: `js/remind.js` decides what is sent and when, `js/push.js` is the settings screen, and `sw.js` shows them. They are sent by an Edge Function called `notify` in the same Supabase project. `npm run stamp` builds it from `js/logic.js`, `js/remind.js` and `tools/notify/` into `tools/notify/function.js`. The database looks once a minute and wakes the function only when something is due or the planner changed. The sending key is made inside Supabase and never leaves it.
+- To set notifications up, or after changing their rules: paste `tools/notify/function.js` into the `notify` function in Supabase (Verify JWT off: it has its own check) and deploy it. The first time, also run `tools/notify/setup.sql` in the SQL Editor.
 - To add a block type: register it in `BLOCKS`, and list it in `js/state.js`.
 
 Never commit a backup file or real entries.

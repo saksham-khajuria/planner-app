@@ -9,6 +9,10 @@ export const canSync = !!(CLOUD.url && CLOUD.key);
 const TEXT = { off: ['Not signed in', 'Sign in to use the same planner on your phone and laptop.'], busy: ['Syncing…', ''], ok: ['Synced', 'This device and the cloud have the same planner.'], later: ['Syncing…', ''], choose: ['Choose which planner to keep', ''], signin: ['Sign in again', 'Your sign-in ended. Everything is still saved on this device.'], offline: ['Offline, saved on this device', 'The cloud could not be reached. Your changes are saved here and will sync by themselves.'], update: ['Update the app to sync', 'Your other device uses a newer version. Use Check for updates in the menu.'], error: ['Could not sync', 'Everything is still saved on this device. It will try again.'] };
 let sync = null, soon, account = '';
 export const syncText = () => TEXT[sync?.status || 'off'][0];
+export const signedIn = () => !!account && !['off', 'signin'].includes(sync?.status || 'off');
+export const api = (path, o) => sync.api(path, o);
+let leaving = async () => {};
+export const onLeave = f => { leaving = f; }; // runs while still signed in
 export const synced = () => !!cloud && sync?.status !== 'off';
 
 const locked = f => (navigator.locks ? navigator.locks.request('planner-session', f) : f());
@@ -44,7 +48,7 @@ F.signIn = async () => {
     $('#dlg').close(); toast(['ok', 'later', 'busy'].includes(sync.status) ? 'Signed in. Your planner now syncs.' : TEXT[sync.status][0]); render();
   } catch (e) { say(e.kind === 'password' ? 'That email and password do not match.' : 'Could not reach the cloud. Check your connection and try again.'); b.disabled = false; b.textContent = 'Sign in'; }
 };
-A.signOut = async () => { await sync.signOut(); account = ''; $('#dlg').close(); render(); toast('Signed out. Your planner is still on this device.'); };
+A.signOut = async () => { await leaving(); await sync.signOut(); account = ''; $('#dlg').close(); render(); toast('Signed out. Your planner is still on this device.'); };
 function choose() {
   show('Which planner should be kept?', html`<p class="mut sm">This device and the cloud both have entries. The one you pick is used on every device. A safety copy of this device is kept first.</p><button class="opt" data-a="syncPick" data-x="cloud">Use the cloud planner<small>Replaces what is on this device</small></button><button class="opt" data-a="syncPick" data-x="here">Use this device's planner<small>Replaces what is in the cloud and on your other devices</small></button>`);
 }

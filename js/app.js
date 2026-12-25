@@ -5,6 +5,7 @@ import { tabRow, tabView, current, C } from './tabs.js';
 import { backupDue, saveSettings } from './more.js';
 import './blocks/todo.js'; import './blocks/rhythm.js'; import './blocks/quick.js'; import './blocks/trackers.js'; import './blocks/general.js';
 import { tick, again } from './blocks/work.js';
+import { keepPush } from './push.js';
 import { canSync, startSync, syncNotice, syncText } from './cloud.js';
 import { chips, roll } from './climb.js';
 import { theme } from './looks.js';
@@ -130,7 +131,7 @@ try {
   await load();
   if (settleTimer(S, Date.now())) commit(); else render();
   navigator.storage?.persist?.().catch(() => {});
-  startSync().catch(e => console.error('Sync did not start', e));
+  startSync().then(keepPush).catch(e => console.error('Sync did not start', e));
 } catch (e) {
   console.error(e); // Never start empty over data that failed to open.
   $('#view').innerHTML = html`<section class="card"><h2>Planner could not open your data</h2><p class="mut" style="margin:8px 0">Nothing has been changed. Close the app fully and open it again.</p></section>`;

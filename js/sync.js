@@ -25,12 +25,13 @@ export function createSync({ url, key, store, today, busy = () => false, onStatu
     if (!r.ok) { await store.setSession({ email: s.email, user: s.user }); throw fail('signin'); }
     return keep(r.data, s.email);
   });
-  async function rest(path, o) {
-    let s = await session(), r = await call('/rest/v1/planner' + path, { ...o, token: s.access });
-    if (r.code === 401) { s = await session(s.access); r = await call('/rest/v1/planner' + path, { ...o, token: s.access }); if (r.code === 401) throw fail('signin'); }
+  async function api(path, o) {
+    let s = await session(), r = await call('/rest/v1' + path, { ...o, token: s.access });
+    if (r.code === 401) { s = await session(s.access); r = await call('/rest/v1' + path, { ...o, token: s.access }); if (r.code === 401) throw fail('signin'); }
     if (!r.ok && r.code !== 409) throw fail('error', r.data?.message);
     return r;
   }
+  const rest = (path, o) => api('/planner' + path, o);
   const open = raw => { try { return shared(raw); } catch (e) { throw fail(/newer version/.test(e.message) ? 'update' : 'error', e.message); } };
 
   async function round() {
@@ -68,7 +69,7 @@ export function createSync({ url, key, store, today, busy = () => false, onStatu
     })();
   }
   return {
-    sync, get status() { return status; },
+    sync, api, get status() { return status; },
     async signIn(email, password) {
       const r = await call('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password } });
       if (!r.ok) throw fail('password', r.data?.msg || r.data?.error_description);

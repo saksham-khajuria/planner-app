@@ -1,7 +1,8 @@
 // The shape of the saved data, the starting tabs, and the check applied to every load and import.
 import { uid, today, isDate, isMonth, isTime, cents, pruneProject, scoreGroups, sizesOf, round2 } from './logic.js';
+import { tidyNotify } from './remind.js';
 
-export const VERSION = 17; // 2: activity records name their item as itemId; day view and tracker blocks. 3: daily checklist near the top of the day. 4: Pomodoro count in Work, timer at the end. 5: Money is an expense log, with your own categories. 6: tab order. 7: tasks have steps, activities can have no target. 8: Work opens with Tasks and Projects, and lists simple tasks. 9: a Fun area in Life. 10: pinned items in Work and Life, latest notes in Life. 11: Today first in the bar. 12: tasks can wait without a date, or be planned for a day. 13: Today leads with one thing to do; Work with the current task. 14: one tracker, on Today. 15: prices on things done, a layout of your own, and lists for things to buy or do one day. 16: quick log tiles you choose, and what each one asks for. 17: a question of its own for an activity, like what you cooked, and minutes and a number together, like time and km
+export const VERSION = 18; // 2: activity records name their item as itemId; day view and tracker blocks. 3: daily checklist near the top of the day. 4: Pomodoro count in Work, timer at the end. 5: Money is an expense log, with your own categories. 6: tab order. 7: tasks have steps, activities can have no target. 8: Work opens with Tasks and Projects, and lists simple tasks. 9: a Fun area in Life. 10: pinned items in Work and Life, latest notes in Life. 11: Today first in the bar. 12: tasks can wait without a date, or be planned for a day. 13: Today leads with one thing to do; Work with the current task. 14: one tracker, on Today. 15: prices on things done, a layout of your own, and lists for things to buy or do one day. 16: quick log tiles you choose, and what each one asks for. 17: a question of its own for an activity, like what you cooked, and minutes and a number together, like time and km. 18: when notifications come
 export const COLORS = { amber: '#D98E4A', sage: '#8DA585', rose: '#D9A0A6', coral: '#E58872', peach: '#F0B893', plum: '#A58AA8', slate: '#8A9FB0', sand: '#C9B58E' };
 export const ICONS = ['sun', 'case', 'cal', 'heart', 'coin', 'list', 'star', 'drop', 'book', 'leaf', 'target', 'music'];
 export const GENERAL = ['todo', 'rhythm', 'area', 'tracker', 'counter', 'rating', 'goal', 'events', 'notes'];
@@ -119,7 +120,7 @@ export function starter() {
 export function blank() {
   const now = today();
   return { v: VERSION, rev: 0, started: now, tabs: starter(), items: [], lists: starterLists(), entries: [], days: {}, template: [], next: null, focus: '', money: { months: {} },
-    timer: { st: 'idle', mins: 25, left: 1500, end: 0 }, settings: { currency: 'USD', lastBackup: '', asked: false }, manual: null, undo: null };
+    timer: { st: 'idle', mins: 25, left: 1500, end: 0 }, settings: { currency: 'USD', lastBackup: '', asked: false, notify: tidyNotify() }, manual: null, undo: null };
 }
 
 export const TEMPLATES = {
@@ -219,7 +220,7 @@ export function tidy(raw) {
   for (const [k, v] of Object.entries(obj(obj(raw.money).months))) if (isMonth(k)) S.money.months[k] = { income: cents(num(v?.income, 0, 1e9, 0)), budget: cents(num(v?.budget, 0, 1e9, 0)) };
   const t = obj(raw.timer), mins = int(t.mins, 1, 600, 25);
   S.timer = { st: ['idle', 'run', 'pause', 'done'].includes(t.st) ? t.st : 'idle', mins, left: num(t.left, 0, mins * 60, mins * 60), end: num(t.end, 0, 1e15, 0) };
-  S.settings = { currency: /^[A-Z]{3}$/.test(raw.settings?.currency) ? raw.settings.currency : 'USD', lastBackup: date(raw.settings?.lastBackup), asked: raw.settings?.asked === true };
+  S.settings = { currency: /^[A-Z]{3}$/.test(raw.settings?.currency) ? raw.settings.currency : 'USD', lastBackup: date(raw.settings?.lastBackup), asked: raw.settings?.asked === true, notify: tidyNotify(raw.settings?.notify) };
   if (raw.manual && typeof raw.manual.text === 'string') S.manual = { text: str(raw.manual.text, 200000), date: date(raw.manual.date) || today() };
   S.started = date(raw.started) || S.started;
   S.rev = int(raw.rev, 0, 1e12, 0);

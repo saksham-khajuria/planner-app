@@ -12,6 +12,7 @@ function clock(h, m, ap) { // null when it is not a time of day
   let n = +h; if (ap) { if (n < 1 || n > 12) return null; n = (n % 12) + (ap[0] === 'p' ? 12 : 0); }
   const t = `${p2(n)}:${m ?? '00'}`; return isTime(t) ? t : null;
 }
+export const parseTime = t => { const m = new RegExp(`^${CLOCK}$`, 'i').exec(t.trim().toLowerCase()); return m && clock(m[1], m[2], m[3]); };
 // { date, time, sure }. `sure` means it could not be anything but a date. null means it is not one.
 export function parseWhen(text, now) {
   const s = text.trim().toLowerCase().replace(/^(?:sun|mon|tue|wed|thu|fri|sat)[a-z]*\.?,?\s+(?=[\da-z])/, '');
