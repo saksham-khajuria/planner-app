@@ -2,7 +2,8 @@
 import { S } from '../db.js';
 import { html, A, F, BLOCKS, card, check, ib, icon, empty, addForm, commit, undoable, form, edit, item, add, ui, fmt, time, md, plural, render, col } from '../ui.js';
 import { bar } from '../charts.js';
-import { today, daysBetween, pct, uid } from '../logic.js';
+import { today, daysBetween, pct, uid, logCost } from '../logic.js';
+import { costFields, readCost, costText } from './todo.js';
 
 const remove = (x, msg) => ({ del: () => undoable(msg, () => { S.items = S.items.filter(i => i !== x); }, [x.date].filter(d => d && d <= today())) });
 
@@ -24,13 +25,13 @@ BLOCKS.goal = { name: 'Goal', desc: 'A target date, milestones and progress', re
 
 /* events */
 export const eventRow = (e, color) => html`<li class="row ev ${e.done ? 'done' : ''}" style="${col(color)}"><span class="dt">${fmt(e.date, { month: 'short' })}<b>${+e.date.slice(8)}</b></span><button class="t" data-a="editEvent" data-x="${e.id}"><span class="tx">${e.title}</span><small>${fmt(e.date, { weekday: 'short' })}${e.time ? ' · ' + time(e.time) : ''}</small></button></li>`;
-const eventFields = (e, plain) => [{ name: 'title', label: 'Title', value: e.title, required: true }, { name: 'date', label: 'Date', type: 'date', value: e.date, required: true }, { name: 'time', label: 'Time (optional)', type: 'time', value: e.time }, { name: 'note', label: 'Note (optional)', value: e.note }, ...(plain ? [{ name: 'cat', label: 'Category', type: 'select', value: e.cat, options: [['personal', 'Personal'], ['work', 'Work']] }] : [])];
+const eventFields = (e, plain) => [{ name: 'title', label: 'Title', value: e.title, required: true }, { name: 'date', label: 'Date', type: 'date', value: e.date, required: true }, { name: 'time', label: 'Time (optional)', type: 'time', value: e.time }, ...costFields(e), { name: 'note', label: 'Note (optional)', type: 'area', value: e.note }, ...(plain ? [{ name: 'cat', label: 'Category', type: 'select', value: e.cat, options: [['personal', 'Personal'], ['work', 'Work']] }] : [])];
 const readEvent = (e, v) => ({ title: v.title, date: v.date || e.date, time: v.time.slice(0, 5), cat: v.cat || e.cat, note: v.note });
 export const newEventItem = o => add({ kind: 'event', block: '', time: '', cat: 'personal', done: '', note: '', ...o });
-A.event = id => { const e = item(id), d = ui.sel > today() ? today() : ui.sel; undoable(`${e.title}: ${e.done ? 'not done' : 'done'}`, () => { e.done = e.done ? '' : d; }, [e.date, d].filter(k => k <= today())); };
-export function newEvent(date, block = '') { const e = { title: '', date, time: '', cat: 'personal', note: '' }; form('New event', eventFields(e, !block), v => { if (!v.title) return false; newEventItem({ block, ...readEvent(e, v) }); commit(v.date <= today() && v.date); }); }
+A.event = id => { const e = item(id), d = ui.sel > today() ? today() : ui.sel; undoable(`${e.title}: ${e.done ? 'not done' : `done${costText(e)}`}`, () => { e.done = e.done ? '' : d; logCost(S, e); }, [e.date, d].filter(k => k <= today())); };
+export function newEvent(date, block = '') { const e = { title: '', date, time: '', cat: 'personal', note: '' }; form('New event', eventFields(e, !block), v => { if (!v.title) return false; readCost(newEventItem({ block, ...readEvent(e, v) }), v); commit(v.date <= today() && v.date); }); }
 A.newEvent = block => newEvent(ui.sel, block);
-A.editEvent = id => { const e = item(id); edit('Edit event', eventFields(e, !e.block), v => { if (!v.title) return false; const old = e.date; Object.assign(e, readEvent(e, v)); commit(old, e.date); }, remove(e, 'Event deleted')); };
+A.editEvent = id => { const e = item(id); edit('Edit event', eventFields(e, !e.block), v => { if (!v.title) return false; const old = e.date; Object.assign(e, readEvent(e, v)); readCost(e, v); commit(old, e.date); }, remove(e, 'Event deleted')); };
 BLOCKS.events = { name: 'Events', desc: 'Dated items, also shown in Calendar', render: (b, t) => {
   const l = S.items.filter(x => x.kind === 'event' && x.block === b.id && x.date >= today()).sort((a, c) => (a.date + a.time).localeCompare(c.date + c.time)).slice(0, 8);
   return card(b, l.length ? html`<ul>${l.map(e => eventRow(e, t.color))}</ul>` : empty('Nothing coming up. Tap + Event to add one.'), html`<button class="btn" data-a="newEvent" data-x="${b.id}">${icon('plus')}Event</button>`);

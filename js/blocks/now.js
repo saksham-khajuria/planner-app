@@ -3,7 +3,7 @@ import { S } from '../db.js';
 import { html, A, BLOCKS, icon, ui, col, time, render } from '../ui.js';
 import { theme } from '../looks.js';
 import { bar } from '../charts.js';
-import { today, nextUp, timerLeft, tabItems, pct, progress } from '../logic.js';
+import { today, nextUp, timerLeft, tabItems, pct, progress, listOf, tripText } from '../logic.js';
 import { clock } from './work.js';
 import { whenText, adminOf } from './todo.js';
 
@@ -28,10 +28,10 @@ function nowCard(b) {
   const task = x.kind === 'task', step = task && x.item.subs?.find(s => !s.done), done = step ? ['step', `${x.id}|${step.id}`] : [{ task: 'finish', todo: 'todo', habit: 'did', slot: 'slot', event: 'event' }[x.kind], x.id];
   const open = { task: ['page', `task|${x.id}`], todo: ['editTodo', x.id], habit: ['editRhythm', x.id], slot: ['editSlot', x.id], event: ['editEvent', x.id] }[x.kind];
   const color = task || x.item.cat === 'work' ? tab('work').color : x.kind === 'slot' ? 'slate' : tab('life').color;
-  const sub = step ? x.item.title : task || x.kind === 'todo' ? whenText(x.item).replace(/^./, c => c.toUpperCase()) : x.item.time ? time(x.item.time) : '';
+  const trip = x.item.list && listOf(S, x.item.list), sub = trip ? tripText(S, x.item) : step ? x.item.title : task || x.kind === 'todo' ? whenText(x.item).replace(/^./, c => c.toUpperCase()) : x.item.time ? time(x.item.time) : '';
   return html`<section class="card nowc ${ui.swap ? 'swap' : ''} ${t.st === 'run' ? 'locked' : ''}" data-b="${b.id}" style="${col(color)}"><div class="ch"><span class="lab">${b.title} · ${(t.st === 'run' && theme()?.focus) || WHY[x.why]}</span>${busy ? html`<button class="tag num" data-a="openTimer" aria-label="Open the focus timer">${icon('target')}<span class="clock">${clock(timerLeft(t, Date.now()))}</span></button>` : ''}</div>
     <h2><button data-a="${open[0]}" data-x="${open[1]}">${step ? step.title : x.item.title}</button></h2>${sub ? html`<p class="mut">${sub}</p>` : ''}${task && x.item.subs?.length ? bar(Math.round(progress(x.item) * 100), x.item.title) : ''}
-    <div class="nowb"><button class="btn p" data-push data-a="${done[0]}" data-x="${done[1]}">${icon('check')}Done</button><button class="btn" data-a="focusGo">${t.st === 'run' ? 'Pause' : t.st === 'pause' ? 'Resume' : html`${icon('play')}${t.mins} min`}</button>${x.more ? html`<button class="ib" data-a="skip" data-x="${x.id}" aria-label="Show something else">${icon('swap')}</button>` : ''}</div></section>`;
+    <div class="nowb">${trip ? html`<button class="btn p" data-a="page" data-x="lists|${trip.id}">${icon('list')}Open the list</button>` : html`<button class="btn p" data-push data-a="${done[0]}" data-x="${done[1]}">${icon('check')}Done</button>`}<button class="btn" data-a="focusGo">${t.st === 'run' ? 'Pause' : t.st === 'pause' ? 'Resume' : html`${icon('play')}${t.mins} min`}</button>${x.more ? html`<button class="ib" data-a="skip" data-x="${x.id}" aria-label="Show something else">${icon('swap')}</button>` : ''}</div></section>`;
 }
 BLOCKS.cards = { name: 'Right now', desc: 'One thing to do, picked for you', render: b => {
   if (ui.sel !== today()) return '';

@@ -8,10 +8,12 @@ import { tick, again } from './blocks/work.js';
 import { canSync, startSync, syncNotice, syncText } from './cloud.js';
 import { chips, roll } from './climb.js';
 import { theme } from './looks.js';
-import './blocks/pins.js'; import './blocks/anytime.js'; import './blocks/now.js'; import './blocks/day.js'; import './blocks/money.js';
+import { hold, keys } from './arrange.js';
+import './blocks/pins.js'; import './blocks/anytime.js'; import './blocks/lists.js'; import './blocks/now.js'; import './blocks/day.js'; import './blocks/money.js';
 
 const keyOf = i => `${i.form?.dataset.f}|${i.form?.dataset.x}|${i.name}`;
 onRender(() => {
+  if (ui.drag) return; // drawn when it is let go
   const head = $('#head'), view = $('#view'), nav = $('#tabs'), x = nav.scrollLeft, el = document.activeElement;
   // Keep half-typed text and the cursor when something else on the page changes.
   const typed = new Map([...view.querySelectorAll('form input')].filter(i => i.value).map(i => [keyOf(i), i.value])), focus = view.contains(el) && (el.form ? { form: keyOf(el) } : el.dataset?.a ? { a: el.dataset.a, x: el.dataset.x } : null);
@@ -32,10 +34,10 @@ onRender(() => {
 // Press and hold on anything with data-hold. The tap that ends a hold is ignored.
 let press = null, held = false;
 const letGo = () => { clearTimeout(press?.t); press = null; };
-document.addEventListener('pointerdown', e => { held = false; letGo(); const el = e.target.closest('[data-hold]'); if (el && !e.button) press = { x: e.clientX, y: e.clientY, t: setTimeout(() => { press = null; held = true; A.hold(el.dataset.hold); }, 500) }; });
+document.addEventListener('pointerdown', e => { held = false; letGo(); const on = e.target, el = on.closest('[data-hold]') || (!ui.arr && !on.closest('input,textarea,select') && on.closest('.blk')), x = e.clientX, y = e.clientY; if (el && !e.button) press = { x: e.clientX, y: e.clientY, t: setTimeout(() => { press = null; held = true; if (el.dataset.hold) A.hold(el.dataset.hold); else hold(el, x, y, on); }, 500) }; });
 document.addEventListener('pointermove', e => { if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) letGo(); });
 for (const k of ['pointerup', 'pointercancel']) document.addEventListener(k, () => { letGo(); setTimeout(() => { held = false; }, 400); }); // never swallow a later tap
-document.addEventListener('contextmenu', e => { if (e.target.closest('[data-hold]')) e.preventDefault(); });
+document.addEventListener('contextmenu', e => { if (e.target.closest('[data-hold]') || ui.drag || (e.target.closest('.blk') && matchMedia('(pointer:coarse)').matches)) e.preventDefault(); });
 document.addEventListener('click', e => { if (held) { held = false; e.preventDefault(); e.stopPropagation(); } }, true);
 
 // Swipe left for the next tab, right for the one before. On a page inside a tab, right goes back.
@@ -48,7 +50,7 @@ const halt = () => { const r = document.documentElement; r.style.overflow = 'hid
 const scrolls = el => { for (; el && el !== document.body; el = el.parentElement) if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true; return false; };
 document.addEventListener('touchstart', e => {
   const t = e.touches[0], el = e.target; swipe = null;
-  if (e.touches.length > 1 || $('#dlg').open || t.clientX < EDGE || t.clientX > innerWidth - EDGE || (visualViewport?.scale || 1) > 1.05) return;
+  if (ui.arr || e.touches.length > 1 || $('#dlg').open || t.clientX < EDGE || t.clientX > innerWidth - EDGE || (visualViewport?.scale || 1) > 1.05) return;
   if (el.closest('input,textarea,select,#toast') || document.activeElement?.matches('input,textarea,select') || scrolls(el)) return;
   swipe = { x: t.clientX, y: t.clientY, at: e.timeStamp, gliding: performance.now() - scrolled < 300 };
 }, { passive: true });
@@ -82,7 +84,8 @@ A.view = () => { close(); plannerView.set(!plannerView.wide); };
 plannerView.changed = () => { ui.enter = true; render(); scrollTo(0, 0); };
 document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey || $('#dlg').open || e.target.closest?.('input,textarea,select')) return;
-  const move = { ArrowLeft: -1, ArrowRight: 1 }[e.key], tab = /^[1-9]$/.test(e.key) && S.tabs[e.key - 1];
+  if (keys(e)) return e.preventDefault();
+  const move = ui.arr ? 0 : { ArrowLeft: -1, ArrowRight: 1 }[e.key], tab = /^[1-9]$/.test(e.key) && S.tabs[e.key - 1];
   if (tab) A.tab(tab.id); else if (e.key === 'n') $('#fab button').click(); else if (e.key === 't') A.day(today()); else if (e.key === 'l') A.logger(); else if (e.key === 'Escape' && ui.pages.length) A.back(); else if (move && wide() && !ui.pages.length && ['today', 'work', 'life', 'calendar'].includes(ui.tab)) A.day(addDays(ui.sel, move)); else return;
   e.preventDefault();
 });

@@ -1,7 +1,7 @@
 import { S } from '../db.js';
 import { html, A, BLOCKS, card, check, ib, icon, empty, commit, undoable, form, edit, item, add, ui, cash, md, col, fmt, render, $ } from '../ui.js';
 import { bar, bars } from '../charts.js';
-import { today, monthOf, moneyFor, budgetFor, spentIn, spanRange, spanMove, billPaid, billDue, cents, pct, catColor, catsOf, catName, uid } from '../logic.js';
+import { today, monthOf, moneyFor, budgetFor, spentIn, spanRange, spanMove, billPaid, billDue, cents, pct, catColor, catsOf, catName, uid, costOwner, setCost, logCost } from '../logic.js';
 
 A.month = n => { ui.at = spanMove(ui.span, ui.at, +n, today()); ui.allExp = false; render(); };
 A.span = v => { ui.span = v; ui.allExp = false; render(); };
@@ -22,7 +22,10 @@ A.newExpense = () => form('New expense', expFields(), v => {
   const x = readExp(v); if (!x.cat) { $('#caterr').textContent = 'Pick a category, or type a new one.'; return false; }
   if (!inSpan(x.date)) ui.at = x.date; if (ui.cat !== x.cat) ui.cat = ''; undoable(`${cash(x.amount)} for ${x.title}: logged`, () => { S.entries.push({ id: uid(), kind: 'expense', ...x }); });
 });
-A.editExpense = id => { const e = S.entries.find(x => x.id === id); edit('Edit expense', expFields(e), v => { if (!valid(v)) return false; const x = readExp(v); Object.assign(e, x, { cat: x.cat || e.cat }); commit(); }, { del: () => undoable('Expense deleted', () => { S.entries = S.entries.filter(x => x !== e); }) }); };
+A.editExpense = id => { const e = S.entries.find(x => x.id === id), from = costOwner(S, e);
+  // The price of something done: change it here or there, it is the same number.
+  if (from) return edit(e.title, expFields(e).filter(f => ['amount', 'cat'].includes(f.name)), v => { if (!(cents(v.amount) > 0)) return false; from.cost = cents(v.amount); from.costCat = catName(S, v.newcat || v.cat) || e.cat; logCost(S, from); commit(); }, { extra: html`<p class="mut sm" style="margin-top:10px">Logged when you did this on ${md(e.date)}.</p>`, del: () => undoable(`Price removed. ${e.title} is still done.`, () => { const k = costOwner(S, e); setCost(k, 0); logCost(S, k); }) });
+  edit('Edit expense', expFields(e), v => { if (!valid(v)) return false; const x = readExp(v); Object.assign(e, x, { cat: x.cat || e.cat }); commit(); }, { del: () => undoable('Expense deleted', () => { S.entries = S.entries.filter(x => x !== e); }) }); };
 // Renaming to a name that exists joins the two.
 A.editCat = c => form(`Rename ${c}`, [{ name: 'name', label: 'Category name', value: c, required: true }], v => { const n = v.name.toLowerCase() === c.toLowerCase() ? v.name.slice(0, 30) : catName(S, v.name); if (!n) return false; if (n !== c) undoable(`${c} is now ${n}`, () => { for (const e of S.entries) if (e.kind === 'expense' && e.cat === c) e.cat = n; if (ui.cat === c) ui.cat = n; }); }, { ok: 'Rename' });
 A.moreExp = () => { ui.allExp = !ui.allExp; render(); };

@@ -1,8 +1,8 @@
 import { S } from '../db.js';
 import { lookFor, areaColor, html, A, F, BLOCKS, PAGES, card, check, tile, plural, ib, icon, empty, addForm, commit, undoable, since, form, edit, item, add, ui, md, short, close, render as redraw } from '../ui.js';
 import { bars } from '../charts.js';
-import { today, didDates, nextDue, rhythmText, weekOf, perWeek, tally, weekStart, daysBetween, pct, uid, makeActivity, hm, timeOn } from '../logic.js';
-import { todoList, actDay, newTodo, timeFields, readTime } from './todo.js';
+import { today, didDates, nextDue, rhythmText, weekOf, perWeek, tally, weekStart, daysBetween, pct, uid, makeActivity, hm, timeOn, costId } from '../logic.js';
+import { todoList, actDay, newTodo, timeFields, readTime, costFields, readCost } from './todo.js';
 
 const did = id => S.entries.filter(e => e.kind === 'did' && e.itemId === id);
 const latest = id => did(id).sort((a, b) => a.date.localeCompare(b.date)).pop();
@@ -15,12 +15,12 @@ function rhythmRow(r) {
 function toggle(id, d) {
   const old = did(id).filter(e => e.date === d);
   const name = item(id).title, on = d === today() ? '' : ` on ${md(d)}`;
-  if (old.length) return undoable(`${name}${on}: removed`, () => { S.entries = S.entries.filter(e => !old.includes(e)); }, since(d));
+  if (old.length) return undoable(`${name}${on}: removed`, () => { const gone = new Set(old.flatMap(e => [e.id, costId(e.id)])); S.entries = S.entries.filter(e => !gone.has(e.id)); }, since(d));
   const e = { id: uid(), kind: 'did', itemId: id, date: d, note: '', mins: 0 };
-  undoable(`${name}${on}: done`, () => { S.entries.push(e); }, since(d), ['Add time or note', () => A.didNote(e.id)]);
+  undoable(`${name}${on}: done`, () => { S.entries.push(e); }, since(d), ['Add details', () => A.didNote(e.id)]);
 }
 A.did = id => { ui.justDid = id; toggle(id, actDay()); };
-A.didNote = id => { const e = S.entries.find(x => x.id === id); if (!e) return; edit(`${item(e.itemId).title}, ${short(e.date)}`, [{ name: 'note', label: 'What did you do?', value: e.note }, ...timeFields(e.mins)], v => { e.note = v.note; e.mins = readTime(v); commit(e.date); }); };
+A.didNote = id => { const e = S.entries.find(x => x.id === id); if (!e) return; edit(`${item(e.itemId).title}, ${short(e.date)}`, [{ name: 'note', label: 'What did you do?', type: 'area', value: e.note }, ...timeFields(e.mins), ...costFields(e)], v => { e.note = v.note; e.mins = readTime(v); readCost(e, v); commit(e.date); }); };
 const per = [['any', 'No target, just track it'], ['day', 'Every day'], ['week', 'times a week'], ['month', 'times a month'], ['days', 'days apart']];
 const rhythmFields = r => [{ name: 'title', label: 'Activity', value: r?.title, required: true }, { name: 'per', label: 'Target', type: 'select', value: !r ? 'any' : r.per === 'days' && r.n === 1 ? 'day' : r.per, options: per }, { name: 'n', label: 'How many', type: 'number', min: 1, max: 365, value: r?.n ?? 3, required: true }];
 const read = v => (v.per === 'day' ? { title: v.title, per: 'days', n: 1 } : { title: v.title, per: v.per, n: v.per === 'any' ? 1 : Math.max(1, Math.min({ week: 7, month: 28, days: 365 }[v.per], Math.round(+v.n) || 1)) });
@@ -55,6 +55,11 @@ BLOCKS.area = { name: 'Area', desc: 'A tile that opens activities and to-dos', r
   const rs = inBlock(b), week = weekOf(ui.sel), n = r => new Set(did(r.id).map(e => e.date).filter(d => week.includes(d))).size, l = rs.filter(n), time = timeOn(S, new Set(rs.map(r => r.id)), week), open = S.items.filter(x => x.kind === 'todo' && x.block === b.id && !x.done).length;
   return tile(`area|${b.id}`, b.title, l.length ? `${l.map(r => `${r.title} ${time.has(r.id) ? hm(time.get(r.id)) : `${n(r)}×`}`).join(', ')} this week` : rs.length ? 'Nothing yet this week' : open ? `${plural(open, 'to-do')} open` : 'Nothing here yet', null, '', lookFor(b.title, ...rs.map(r => r.title)), areaColor(b.id));
 } };
+// Bigger on the tab: its activities and to-dos, ready to tick.
+BLOCKS.area.full = b => {
+  const rs = inBlock(b), todos = S.items.filter(x => x.kind === 'todo' && x.block === b.id && !x.done);
+  return card(b, rs.length || todos.length ? html`${todos.length ? todoList(todos, b.id) : ''}${rs.length ? html`<ul>${rs.map(rhythmRow)}</ul>` : ''}` : empty('Nothing here yet.'), html`<button class="btn" data-a="page" data-x="area|${b.id}">Open</button>`);
+};
 PAGES.area = id => {
   const t = S.tabs.find(k => k.blocks.some(b => b.id === id)), b = t?.blocks.find(k => k.id === id); if (!b) return;
   const rs = inBlock(b), todos = S.items.filter(x => x.kind === 'todo' && x.block === id), last = logs(rs).map(e => e.date).filter(d => d <= today()).sort().at(-1), ago = last ? daysBetween(last, today()) : 0, once = !!ui['once' + id], st = stats(b, rs);

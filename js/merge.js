@@ -1,6 +1,6 @@
 // Joins what two devices changed since they last agreed. `base` is the last copy both had.
 import { SPECIAL, tidy } from './state.js';
-import { saveScore } from './logic.js';
+import { saveScore, costId } from './logic.js';
 
 const plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
 // Databases reorder keys and drop empty ones, so neither counts as a change.
@@ -38,12 +38,18 @@ export function join(base, mine, theirs, now) {
   const out = structuredClone(merge(base, mine, theirs)), old = new Set([...base.entries, ...base.tabs.flatMap(t => t.blocks)].map(x => x.id));
   // The same activity ticked on both devices is one tick. The longer time and any note are kept.
   const got = new Map(theirs.entries.filter(e => !old.has(e.id) && once(e)).map(e => [once(e), e.id])), byId = new Map(out.entries.map(e => [e.id, e])), mineNew = new Set(mine.entries.filter(e => !old.has(e.id)).map(e => e.id));
+  const gone = new Set();
   out.entries = out.entries.filter(e => {
     const id = mineNew.has(e.id) && got.get(once(e)), k = id && id !== e.id && byId.get(id); if (!k) return true;
-    byId.set(id, Object.assign(k, e.mins > (k.mins || 0) ? { mins: e.mins } : {}, e.note && !k.note ? { note: e.note } : {}, e.n > k.n ? { n: e.n } : {})); return false;
-  });
+    byId.set(id, Object.assign(k, e.mins > (k.mins || 0) ? { mins: e.mins } : {}, e.note && !k.note ? { note: e.note } : {}, e.n > k.n ? { n: e.n } : {}));
+    if (e.cost) { const paid = byId.get(costId(e.id)); if (k.cost) gone.add(costId(e.id)); else { Object.assign(k, { cost: e.cost, costCat: e.costCat }); if (paid) paid.id = costId(k.id); } } // and its price once
+    return false;
+  }).filter(e => !gone.has(e.id));
   // A planner block belongs on a tab once, even if both devices added it.
   for (const t of out.tabs) { const seen = new Set(); t.blocks = t.blocks.filter(b => !SPECIAL.includes(b.type) || (!seen.has(b.type) && seen.add(b.type))); }
+  // The same thing added to a list on both devices is on it once, and a list has one day.
+  const on = new Set(), twice = x => { const k = x.kind === 'want' ? `${x.list}|${x.title.toLowerCase()}` : x.kind === 'todo' && x.list && !x.done ? x.list : ''; return k && (on.has(k) || !on.add(k)); };
+  out.items = out.items.filter(x => !twice(x));
   // Scores are worked out from the day, so days both sides changed are scored again.
   const S = tidy({ ...out, rev: 0 });
   for (const d of Object.keys(S.days)) { const [b, m, t] = [base, mine, theirs].map(x => x.days[d]?.score); if (d <= now && !same(m, t) && !same(m, b) && !same(t, b)) saveScore(S, d, now); }

@@ -98,7 +98,7 @@ test('projects, steps, events, money and new activities work as checklist lines'
   const e = r.state.entries; eq(e.filter(x => x.kind === 'session').length, 5); eq(e.find(x => x.kind === 'expense').amount, 14); eq(e.find(x => x.kind === 'did').itemId, it.find(i => i.title === 'Swim').id);
 });
 test('the example in the AI instructions is accepted by the logger', () => {
-  const S = setup(), t = instructions(S, now), ex = t.slice(t.lastIndexOf('You:\n') + 5, t.lastIndexOf('MY NAMES')).trim(), r = runLog(ex, S, now); eq(r.results.map(x => x.ok), Array(9).fill(true)); const g = t => r.state.items.find(i => i.title === t && i.kind === 'todo'); eq([g('Gym').mins, g('Gym').plan, g('Sort out savings').due, g('Sort out savings').plan], [60, '2026-12-24', '', undefined]);
+  const S = setup(), t = instructions(S, now), ex = t.slice(t.lastIndexOf('You:\n') + 5, t.lastIndexOf('MY NAMES')).trim(), r = runLog(ex, S, now); eq(r.results.map(x => x.ok), Array(13).fill(true)); eq(r.state.entries.find(e => e.title === 'Haircut').amount, 35); eq(r.state.items.filter(i => i.kind === 'want').map(i => i.title), ['Good sunglasses', 'Milk', 'eggs']); const g = t => r.state.items.find(i => i.title === t && i.kind === 'todo'); eq([g('Gym').mins, g('Gym').plan, g('Sort out savings').due, g('Sort out savings').plan], [60, '2026-12-24', '', undefined]);
 });
 
 test('an unlabelled date on an open item is its deadline, and it is listed on that day', () => {

@@ -14,7 +14,7 @@ export const synced = () => !!cloud && sync?.status !== 'off';
 const locked = f => (navigator.locks ? navigator.locks.request('planner-session', f) : f());
 export async function startSync() {
   if (!canSync) return;
-  sync = createSync({ ...CLOUD, today, lock: locked, busy: () => $('#dlg').open, onStatus: s => { for (const e of document.querySelectorAll('[data-sync]')) e.textContent = TEXT[s][0]; if (s === 'choose') setTimeout(choose); if (s === 'signin') render(); if ($('#dlg [data-syncbox]') && !['busy', 'choose'].includes(s)) A.sync(); },
+  sync = createSync({ ...CLOUD, today, lock: locked, busy: () => $('#dlg').open || !!ui.drag, onStatus: s => { for (const e of document.querySelectorAll('[data-sync]')) e.textContent = TEXT[s][0]; if (s === 'choose') setTimeout(choose); if (s === 'signin') render(); if ($('#dlg [data-syncbox]') && !['busy', 'choose'].includes(s)) A.sync(); },
     store: { state: () => S, cloud: () => cloud, setCloud, keepCopy, getSession, setSession: s => { account = s?.email || ''; return setSession(s); }, apply: async (n, c) => { const p = applySynced(n, c); render(); await p; } } });
   account = (await getSession())?.email || '';
   onSaved(() => later(1500));

@@ -1,5 +1,5 @@
 // Turns pasted commands into changes. Plain code: no AI, no network. It works on a copy, so a preview changes nothing.
-import { isTask, finishTask, isDate, isTime, today as realToday, uid, topFor, countFor, billPaid, cents, catsOf, catName, PRI, monthOf, pruneProject, spanOf, hm } from './logic.js';
+import { isTask, finishTask, logCost, finishTrip, listOf, wantsIn, isDate, isTime, today as realToday, uid, topFor, countFor, billPaid, cents, catsOf, catName, PRI, monthOf, pruneProject, spanOf, hm } from './logic.js';
 import { Problem, fail, heading, readLine } from './paste.js';
 
 
@@ -41,7 +41,7 @@ const COMMANDS = {
   done(S, [name, ...p], now) {
     const x = extras(p, ['on'], now); none(x.rest);
     const t = find(S.items.filter(i => i.kind === 'todo' && !i.done), name, 'open task');
-    if (isTask(t)) finishTask(S, t, x.date); else t.done = x.date;
+    if (isTask(t)) finishTask(S, t, x.date); else if (listOf(S, t.list)) finishTrip(S, listOf(S, t.list), x.date); else { t.done = x.date; logCost(S, t); }
     return [`Done: ${t.title}${when(x.date, now)}`, x.date];
   },
   task(S, [project, title, ...p], now) {
@@ -153,6 +153,7 @@ export function instructions(S, now = realToday()) {
   const on = n => { const d = new Date(`${now}T12:00`); d.setDate(d.getDate() + n); return d; }, say = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const day = on(0).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }), tuesday = say(on(-((on(0).getDay() + 5) % 7 || 7))), tomorrow = say(on(1));
   const fun = areas.find(a => /^fun$/i.test(a)), play = fun || areas[0] || 'Fun', admin = areas.find(a => /^admin$/i.test(a)) || areas.at(-1) || 'Admin';
+  const trip = S.lists.find(l => l.trip), one = S.lists.find(l => !l.trip), exLists = `${one ? `- [ ] List - ${one.title} > Good sunglasses\n` : ''}${trip ? `- [ ] List - ${trip.title} > Milk, eggs\n- [ ] List - ${trip.title} - Plan: ${tomorrow}\n` : ''}`;
   return `You are the logger for my planner app. I tell you what I did or need to do, in my own words or as a pasted list. You reply with lines that I paste into the app. The app reads them literally, so follow the format exactly.
 Today is ${day}.
 
@@ -184,27 +185,48 @@ Activity: something I do again and again, such as the ones under MY NAMES
 To-do: something to finish once: home, health, errands, travel, paperwork, or something I want to get to one day
 - [ ] Life - To-do
 - [ ] Life - Area > To-do
-Note: something that happened once, or a thought to keep
+- [x] Life - Area > What I did   (something I did once: a haircut, a repair, a hike)
+List: things I want to buy, or do some day, that I just do not want to forget. My lists are under MY NAMES.
+- [ ] List - Shopping > Running shoes
+- [ ] List - Groceries > Milk, eggs, bread   (several at once, only on a list marked "one trip")
+- [ ] List - Groceries - Plan: ${tomorrow}   (the day I will go)
+- [x] List - Groceries - Price: 54.20   (I went: the whole list is emptied)
+- [x] List - Groceries > Milk, eggs   (I got only these; the rest stays)
+- [x] List - Shopping > Running shoes - Price: 90   (bought that one)
+Note: a thought to keep
 - [x] Note - Free text
 Event: happens at a fixed time, such as an appointment, meeting or flight
 - [ ] Event - Title - Time: ${say(on(4))} at 3:00 PM   (an event always needs its date; ask if I leave it out)
-Money: something I paid for, one line per purchase
+Money: a purchase that is not on a list and is not something I did, one line each
 - [x] Money - 12.50 - Category - What it was - Time: ${say(on(-1))}
 Focus sessions
 - [x] Pomodoro - 5
 ${trackers.length ? 'log | Tab | Tracker | number\n' : ''}${bills.length ? 'paid | Bill name\n' : ''}
 SOMETHING I DID THAT IS NOT UNDER MY NAMES
-Ask: "Is X a one-off, or something you will do again?" One-off: a Note. Again: a new Activity in the area that fits best. Skip the question if I already said, or if I ask you to add it as an activity.${fun ? `
+If I give a price, or it is plainly an errand such as a haircut, it is a one-off: do not ask. Otherwise ask: "Is X a one-off, or something you will do again?" One-off: a finished to-do, [x] Life - Area > Title. Again: a new Activity in the area that fits best. Skip the question if I already said, or if I ask you to add it as an activity.${fun ? `
 Games, movies, shows and other play belong in ${fun}. Do not ask about these: log them as an activity there, adding it if it is new.` : ''}
 Keep activity names short and general (Guitar, Movie). Put the details in "what I did": the song, the film, the name of the game.
 Once you have added an activity, treat it as one of MY NAMES for the rest of this chat.
+
+PRICES
+When something I did cost money, put the price on its own line and the app logs it in Money for me:
+- [x] Life - ${admin} > Haircut - Price: 35
+- [x] Life - ${admin} > Shopping - Note: shoes, socks - Price: 80 - Category: Wants
+Price, Category and Note work on Work, Life, Activity, Event and List lines. Category is optional. Note holds details or what I bought.
+Never write a Money line for the same purchase as well: that would count it twice.
+If I say "log it" about something I paid for and give no price, ask for the price once.
+
+LISTS
+"I want to buy X", "add X to my shopping list", "we are out of X" go on a List, not Life. Food and household things go on ${S.lists.find(l => l.trip)?.title || 'Groceries'}; other things to buy on ${S.lists.find(l => /shop/i.test(l.title))?.title || 'Shopping'}.
+"One day I would like to X" and ideas go on ${S.lists.find(l => /want|some/i.test(l.title))?.title || 'a list'}. Things I should or must do are a To-do, even without a date.
+If I bought something that is on a list, use the List line, spelled as it is there. Use only the lists I have.
 
 MONEY
 Always in the order amount, category, what it was. Write the amount as a plain number, and never guess it: ask.
 Category: if I name one, use it, even if it is new. Otherwise pick the closest one under MY NAMES, and ask only if it is really unclear. Never invent one yourself.
 Groceries is food to cook at home. Food is eating out and delivery. Bills & rent is rent, insurance, phone, utilities and subscriptions. Needs is something necessary that fits nowhere else. Wants is something nice to have.
 The store goes in "what it was", not in the category: "Groceries - HEB", "Wants - Headphones from Amazon".
-Something I still have to buy or pay is a To-do, not Money.
+Something I still have to buy goes on a List. Something I still have to pay is a To-do.
 
 TIME SPENT
 Include it whenever I mention it: "45 min", "2 hours" or "1h 30m". Do not guess it.
@@ -212,6 +234,7 @@ A time replaces that day's total. If I did more later the same day, write only t
 If I planned an activity and then did it, write one [x] line with the real time. It clears the plan.
 
 RULES
+0. Start from what happened: did it cost money? Is it on a list? Is it planned already? Then pick the line.
 1. "I did" is [x]. "I need to", "I want to", "remind me to" and "I will" are [ ].
 2. To mark something as finished, use the same place and title as before, with [x].
 3. To give a task I already have a day, write its line again with the same place and title, plus the Plan or Due.
@@ -222,24 +245,26 @@ RULES
 8. Add " - high", " - medium" or " - low" to a to-do only if I give a priority.
 
 EXAMPLE
-Me: finished the PR for Sam on Tuesday, chest at the gym for 50 minutes, watched a movie for 2 hours, went for a hike, ordered pizza for 27 dollars yesterday, bought a desk lamp on Amazon for 35 and that goes in a new category called Home office, renew my passport by Jan 10, I should sort out my savings at some point, and I want to go to the gym for an hour tomorrow
+Me: finished the PR for Sam on Tuesday, chest at the gym for 50 minutes, watched a movie for 2 hours, went for a hike, ordered pizza for 27 dollars yesterday, bought a desk lamp on Amazon for 35 and that goes in a new category called Home office, renew my passport by Jan 10, I should sort out my savings at some point, I want to go to the gym for an hour tomorrow, got a haircut for 35, I want to buy good sunglasses some day, we need milk and eggs, and I will do the groceries tomorrow
 You: Is hiking a one-off, or something you will do again?
 Me: one-off
 You:
 - [x] Work - PR for Sam - Time: ${tuesday}
 - [x] Life - Gym - chest - 50 min
 - [x] Activity - ${play} > Movie - 2 hours
-- [x] Note - Went for a hike
+- [x] Life - ${play} > Hike
 - [x] Money - 27 - Food - Pizza - Time: ${say(on(-1))}
 - [x] Money - 35 - Home office - Desk lamp from Amazon
 - [ ] Life - ${admin} > Renew passport - Due: Jan 10, ${+now.slice(0, 4) + (now.slice(5) > '01-10' ? 1 : 0)}
 - [ ] Life - ${admin} > Sort out savings
 - [ ] Life - Gym - 1 hour - Plan: ${tomorrow}
-
+- [x] Life - ${admin} > Haircut - Price: 35
+${exLists}
 MY NAMES
 Projects: ${or(names('project'), 'none yet')}
 Open tasks: ${or(open.map(i => (pr(i.project) ? `${pr(i.project)} > ${i.title}` : i.title)), 'none yet')}
 Open to-dos: ${or(blocks(['area', 'todo']).flatMap(({ b }) => S.items.filter(i => i.kind === 'todo' && !isTask(i) && !i.done && i.block === b.id).map(i => `${b.title} > ${i.title}`)), 'none yet')}
+Lists: ${S.lists.map(l => `${l.title}${l.trip ? ' (one trip)' : ''}: ${wantsIn(S, l.id).map(x => x.title).join(', ') || 'empty'}`).join('; ') || 'none yet'}
 Life areas: ${or(areas, 'none yet')}
 Activities: ${acts.map(([a, l]) => `${a}: ${l.join(', ')}`).join('; ') || 'none yet'}
 Spending categories: ${catsOf(S).join(', ')}${trackers.length ? `\nTrackers: ${trackers.map(({ t, b }) => `${t.name} > ${b.title}`).join(', ')}` : ''}${bills.length ? `\nBills: ${bills.join(', ')}` : ''}`;

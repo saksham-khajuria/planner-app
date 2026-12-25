@@ -8,6 +8,7 @@ const MAX = { work: 2, life: 3 }, kindOf = t => (t.id === 'work' ? 'work' : 'lif
 const areaName = x => S.tabs.flatMap(t => t.blocks).find(b => b.id === x.block)?.title || '';
 const pool = k => S.items.filter(x => (k === 'work' ? isTask(x) && !x.done && x.id !== S.focus : x.kind === 'rhythm' || (x.kind === 'todo' && !isTask(x) && !x.done)));
 const pinned = k => pool(k).filter(x => x.pin).sort((a, b) => a.pin - b.pin).slice(0, MAX[k]);
+export const pinnedFor = t => pinned(kindOf(t));
 function about(x) {
   if (isTask(x)) return [projectOf(S, x) || 'No project', whenText(x)];
   if (x.kind === 'todo') return [areaName(x), x.mins && `${hm(x.mins)} planned`, whenText(x)];

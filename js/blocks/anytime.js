@@ -1,7 +1,7 @@
 // Tasks without a date: a tile on Today, Work and Life, the page it opens, and the window that picks a day.
 import { S } from '../db.js';
 import { html, $, A, F, BLOCKS, PAGES, tile, card, check, ib, empty, addForm, commit, undoable, show, close, values, fields, item, ui, col, md, time, render } from '../ui.js';
-import { today, addDays, byTodo, isTask, projectOf, dayOf, planFor, hm } from '../logic.js';
+import { today, addDays, byTodo, isTask, projectOf, dayOf, planFor, hm, listOf, backToList } from '../logic.js';
 import { newTodo, whenText, adminOf } from './todo.js';
 
 const home = x => (isTask(x) ? S.tabs.find(t => t.id === 'work') : S.tabs.find(t => t.blocks.some(b => b.id === x.block)));
@@ -18,6 +18,7 @@ const row = (all, late) => x => {
   const t = home(x), place = isTask(x) ? projectOf(S, x) : t?.blocks.find(b => b.id === x.block)?.title;
   return html`<li class="row" style="${col(t?.color)}" ${isTask(x) ? html`data-hold="${x.id}"` : ''}>${check(false, 'todo', x.id, x.title)}<button class="t" data-a="${isTask(x) ? 'page' : 'editTodo'}" data-x="${isTask(x) ? 'task|' : ''}${x.id}"><span class="tx">${x.title}</span><small>${[all && t?.name, place, x.mins && `${hm(x.mins)} planned`, late && whenText(x)].filter(Boolean).join(' · ')}</small>${x.note ? html`<small class="note">${x.note}</small>` : ''}</button>${late ? '' : html`<button class="btn" data-a="planOn" data-x="${x.id}|0" aria-label="Do ${x.title} today">Today</button>`}${ib('cal', `Pick a day for ${x.title}`, 'plan', x.id)}</li>`;
 };
+BLOCKS.anytime.full = (b, t) => { const l = free(t.id); return card(b, l.length ? html`<ul>${l.map(row(t.id === 'today'))}</ul>` : empty('Nothing here. Add things you want to do one day.'), html`<button class="btn" data-a="page" data-x="anytime|${t.id}">Open</button>`); };
 A.anyKind = k => { ui.anyKind = k; render(); };
 PAGES.anytime = id => {
   const t = S.tabs.find(k => k.id === id); if (!t) return;
@@ -32,7 +33,7 @@ F.anytime = (v, k) => { if (v.title) { newTodo({ title: v.title, ...(k === 'work
 const name = d => (d === today() ? 'today' : d === addDays(today(), 1) ? 'tomorrow' : md(d));
 function put(x, day, at, due = x.due) {
   const y = { ...x, due }, moved = planFor(y, day, at), was = dayOf(x), had = x.due && x.due !== today();
-  undoable(day ? `${x.title}: ${name(day)}${at ? ` at ${time(at)}` : ''}${moved && had ? '. Its due date moved too' : ''}` : `${x.title}: no date`, () => { const k = item(x.id); k.due = due; planFor(k, day, at); }, dates(was, dayOf(y)));
+  const l = !day && listOf(S, x.want); undoable(l ? `${x.title}: back on ${l.title}` : day ? `${x.title}: ${name(day)}${at ? ` at ${time(at)}` : ''}${moved && had ? '. Its due date moved too' : ''}` : `${x.title}: no date`, () => { const k = item(x.id); k.due = due; planFor(k, day, at); if (!day) backToList(S, k); }, dates(was, dayOf(y)));
 }
 A.plan = id => {
   const x = item(id), d = dayOf(x);

@@ -123,12 +123,12 @@ test('done this day gathers ticks, activities, sessions and logs for that date o
 test('version 1 data upgrades without losing anything', () => {
   const old = JSON.parse(JSON.stringify(blank())); old.v = 1;
   const T = types => types.map(type => ({ id: type + '1', type, title: type === 'due' ? 'Due today' : 'x', today: false }));
-  old.tabs[0].blocks = T(['summary', 'week', 'cards', 'due', 'schedule', 'coming', 'notes']); old.tabs[2].blocks = old.tabs[2].blocks.slice(0, -2);
+  old.tabs[0].blocks = T(['summary', 'week', 'cards', 'due', 'schedule', 'coming', 'notes']); old.tabs[2].blocks = old.tabs[2].blocks.slice(0, -3);
   old.entries = [{ id: 'd', kind: 'did', date: '2026-12-28', ref: 'gym', note: 'legs', mins: 45 }];
   old.items = [{ id: 'gym', kind: 'rhythm', title: 'Gym', per: 'week', n: 3, block: areas(old)[0].id, from: '2026-12-24' }];
-  const S = tidy(old); eq(S.v, 14); eq(S.entries[0].itemId, 'gym'); eq(L.didDates(S, 'gym'), ['2026-12-28']);
+  const S = tidy(old); eq(S.v, 15); eq(S.entries[0].itemId, 'gym'); eq(L.didDates(S, 'gym'), ['2026-12-28']);
   eq(S.tabs[0].blocks.map(b => b.type), DAY);
-  eq([S.tabs[0].blocks[1].id, S.tabs[2].blocks.at(-1).type, S.tabs[2].blocks.length], ['week1', 'anytime', 7]); eq(tidy(S), S);
+  eq([S.tabs[0].blocks[1].id, S.tabs[2].blocks.at(-1).type, S.tabs[2].blocks.length], ['week1', 'lists', 8]); eq(tidy(S), S);
   old.tabs[0].blocks = T(['notes', 'due', 'summary']); eq(tidy(old).tabs[0].blocks.slice(0, 3).map(b => b.type), ['notes', 'due', 'summary']);
 });
 test('version 2 days gain the checklist near the top, unless the order was customised', () => {
@@ -215,7 +215,7 @@ test('version 8: Work gains Tasks and Projects, and the old block lists simple t
 
 test('version 9: Life gains Fun with PS5, once, and keeps everything else', () => {
   const old = blank(), life = o => o.tabs.find(t => t.id === 'life'); old.v = 8; life(old).blocks = life(old).blocks.filter(b => b.title !== 'Fun'); old.items.push({ id: 'g', kind: 'rhythm', title: 'Guitar', per: 'any', n: 1, block: areas(old)[1].id, from: '' });
-  const S = tidy(old), names = life(S).blocks.map(b => b.title); eq(names, ['Top 3', 'Notes', 'Fitness', 'Creativity', 'Fun', 'Chores', 'Admin', 'Anytime tasks']); eq(S.items.map(i => [i.title, life(S).blocks.find(b => b.id === i.block).title]), [['Guitar', 'Creativity'], ['PS5', 'Fun']]); eq(tidy(structuredClone(S)), S);
+  const S = tidy(old), names = life(S).blocks.map(b => b.title); eq(names, ['Top 3', 'Notes', 'Fitness', 'Creativity', 'Fun', 'Chores', 'Admin', 'Anytime tasks', 'Lists']); eq(S.items.map(i => [i.title, life(S).blocks.find(b => b.id === i.block).title]), [['Guitar', 'Creativity'], ['PS5', 'Fun']]); eq(tidy(structuredClone(S)), S);
   const mine = structuredClone(S); mine.v = 8; const again = tidy(mine); eq(life(again).blocks.map(b => b.title), names); eq(again.items.length, 2);
 });
 

@@ -4,8 +4,8 @@ import { lookFor, areaColor, html, $, A, F, BLOCKS, PAGES, tile, card, check, ic
 import { bar, weekHead } from '../charts.js';
 import { scene, pebble, slope, phaseOf } from '../climb.js';
 import { theme } from '../looks.js';
-import { today, addDays, weekOf, weekStart, monthOf, addMonths, monthDays, pct, dayGroups, scoreOf, tabItems, scheduleFor, eventsOn, onDay, doneOn, tally, markers, didDates, rhythmText, pomosOn, isTask, openTasks, projectOf, progress, workOn, workText, todoOn, byTodo, hm, timeOn, dayOf, carried, doneIn, spanRange, spanMove, daysBetween, uid } from '../logic.js';
-import { newTodo } from './todo.js';
+import { today, addDays, weekOf, weekStart, monthOf, addMonths, monthDays, pct, dayGroups, scoreOf, tabItems, scheduleFor, eventsOn, onDay, doneOn, tally, markers, didDates, rhythmText, pomosOn, isTask, openTasks, projectOf, progress, workOn, workText, todoOn, byTodo, hm, timeOn, dayOf, carried, doneIn, spanRange, spanMove, daysBetween, uid, activityFor, logDid, setCost, logCost, cents, listOf, addWants } from '../logic.js';
+import { newTodo, costFields, readCost, costText, actDay } from './todo.js';
 import { showing } from './now.js';
 import { eventRow, newEvent, newEventItem } from './general.js';
 
@@ -46,11 +46,15 @@ const dayText = i => {
   return l.filter(Boolean).map(t => ` · ${t}`).join('');
 };
 A.allDue = () => { ui.allDue = !ui.allDue; render(); };
-BLOCKS.due = { name: 'Due', desc: 'Tasks, to-dos and activities due on the day', render: b => {
+// What is still open on the day, without the one shown under Right now.
+export function dueList() {
   const seen = new Set(), l = S.tabs.flatMap(t => tabItems(S, t, ui.sel, today()).map(i => ({ ...i, color: t.color, tab: t.name }))).filter(i => !seen.has(i.key) && seen.add(i.key));
   // The top 3 has its own card, and anything finished is listed under Done, where it can be unticked.
-  const list = l.filter(i => (i.kind === 'todo' ? i.day && (!onToday('top3') || item(i.x).top !== ui.sel) : i.kind !== 'rhythm' || (!i.on && ui.sel >= today())));
-  const top = showing(), rest = list.filter(i => i.x !== top && !i.on), cut = ui.allDue ? rest : rest.slice(0, 4); // the card above already shows one
+  const list = l.filter(i => (i.kind === 'todo' ? i.day && (!onToday('top3') || item(i.x).top !== ui.sel) : i.kind !== 'rhythm' || (!i.on && ui.sel >= today()))), top = showing();
+  return { rest: list.filter(i => i.x !== top && !i.on) };
+}
+BLOCKS.due = { name: 'Due', desc: 'Tasks, to-dos and activities due on the day', render: b => {
+  const { rest } = dueList(), cut = ui.allDue ? rest : rest.slice(0, 4); // the card above already shows one
   if (!rest.length && !(S.next && ui.sel === today() && S.next.date < today())) return ''; // nothing due: no empty card
   const step = S.next && ui.sel === today() && S.next.date < today() ? html`<div class="notice" style="margin-bottom:8px;padding:12px 16px"><span><b class="lab">Start here</b><br>${S.next.text}</span></div>` : '';
   const tick = i => (future() && i.kind !== 'todo' ? html`<span class="ck" style="opacity:.35"></span>` : check(i.on, i.a, i.x, i.title));
@@ -65,7 +69,7 @@ BLOCKS.didrow = { name: 'Quick log', desc: 'One tap for what you did', render: b
   const from = addDays(ui.sel, -30), w = weekOf(ui.sel), dates = new Map(all.map(r => [r.id, didDates(S, r.id)])), on = r => dates.get(r.id).includes(ui.sel), often = r => dates.get(r.id).filter(d => d >= from && d < ui.sel).length;
   const act = r => { const yes = on(r), n = dates.get(r.id).filter(d => w.includes(d)).length, c = areaColor(r.block), name = areas.find(a => a.k.id === r.block).k.title, e = yes && S.entries.find(x => x.kind === 'did' && x.itemId === r.id && x.date === ui.sel); return html`<button class="act" data-push data-a="did" data-x="${r.id}" aria-pressed="${yes}" style="${col(c)}"><span class="ico">${icon(yes ? 'check' : lookFor(r.title, name))}</span>${pebble(ui.justDid === r.id && yes)}<b>${r.title}</b><small>${e?.mins ? hm(e.mins) : n ? `${n}× this week` : name}</small></button>`; };
   const ranked = all.toSorted((x, y) => often(y) - often(x)), few = [...ranked.slice(0, 6), ...ranked.slice(6).filter(on)], open = ui.allLog || !all.length, out = open ? areas.map(({ k, l }) => html`<h3>${k.title}</h3><div class="actg">${l.map(act)}<button class="act add1" data-a="newRhythm" data-x="${k.id}" style="${col(areaColor(k.id))}" aria-label="New activity in ${k.title}">${icon('plus')}<small>New</small></button></div>`) : html`<div class="actg">${few.map(act)}</div>`; ui.justDid = '';
-  return html`<section class="log" data-b="${b.id}"><div class="ch"><h2>${ui.sel === today() ? b.title : 'Did something else?'}</h2>${all.length ? html`<button class="btn" data-a="allLog" aria-expanded="${open}">${open ? 'Less' : 'All'}</button>` : ''}</div>
+  return html`<section class="log" data-b="${b.id}"><div class="ch"><h2>${ui.sel === today() ? b.title : 'Did something else?'}</h2><div class="acts"><button class="btn" data-a="quick" data-x="did">${icon('plus')}Other</button>${all.length ? html`<button class="btn" data-a="allLog" aria-expanded="${open}">${open ? 'Less' : 'All'}</button>` : ''}</div></div>
     ${out}</section>`;
 } };
 
@@ -117,6 +121,11 @@ const trkRow = (r, g, top) => {
   const go = r.kind === 'did' ? ['page', `area|${r.block}`] : x ? ['page', `task|${r.id}`] : ['openDay', r.last], look = { session: 'target', slot: 'cal', event: 'cal', work: 'case' }[r.kind] || lookFor(r.title, blockName(r.block));
   return html`<li style="${col(c)}"><button class="trk" data-a="${go[0]}" data-x="${go[1]}"><span class="ico">${icon(look)}</span><span class="t"><b>${r.title}</b><small>${sub}</small>${r.many ? html`<span class="bar" aria-hidden="true"><i style="width:${Math.max(6, pct(r.n, top))}%"></i></span>` : ''}</span>${r.many ? html`<span class="cnt1 num"><b>${r.n}×</b>${r.mins ? html`<small>${hm(r.mins)}</small>` : ''}</span>` : x && !r.finished ? '' : html`<span class="tickd">${icon('check')}</span>`}</button></li>`;
 };
+// On the tab itself, when it is made bigger: this week, most often first.
+BLOCKS.grid.full = b => {
+  const r = spanRange('week', today()), d = doneIn(S, r.from, r.to), l = d.groups.flatMap(g => g.rows.map(x => [x, g])).sort(([a], [c]) => c.many - a.many || c.n - a.n || c.last.localeCompare(a.last));
+  return card(b, l.length ? html`<ul>${l.map(([x, g]) => trkRow(x, g, Math.max(...l.filter(([k]) => k.many).map(([k]) => k.n), 1)))}</ul>` : empty('Nothing yet this week.'), html`<button class="btn" data-a="page" data-x="grid|${b.id}">Open</button>`);
+};
 PAGES.grid = id => {
   const b = S.tabs.flatMap(t => t.blocks).find(k => k.id === id); if (!b) return;
   const { from, to } = trkRange(), d = doneIn(S, from, to), here = today() >= from && today() <= to, len = here ? daysBetween(from, today()) + 1 : daysBetween(from, to) + 1;
@@ -127,29 +136,44 @@ PAGES.grid = id => {
 };
 
 /* quick add: title and Add are enough; everything else is optional */
-const TYPES = [['task', 'Task'], ['todo', 'To-do'], ['event', 'Event'], ['block', 'Block'], ['note', 'Note']];
+const TYPES = [['task', 'Task'], ['todo', 'To-do'], ['event', 'Event'], ['block', 'Block'], ['note', 'Note'], ['want', 'List']];
 const lists = () => S.tabs.flatMap(t => t.blocks.filter(b => ['todo', 'area'].includes(b.type)).map(b => [b.id, `${t.name}: ${b.title}`]));
 function sheet(v = {}) {
-  const t = ui.type, l = lists(), list = l.some(([id]) => id === ui.list) ? ui.list : (l.find(([, n]) => n.endsWith(': Admin')) || l[0])?.[0];
+  const t = ui.type, can = ['task', 'todo'].includes(t), did = can && ui.did, l = lists(), list = l.some(([id]) => id === ui.list) ? ui.list : (l.find(([, n]) => n.endsWith(': Admin')) || l[0])?.[0];
   const pri = { name: 'pri', label: 'Priority', type: 'select', value: v.pri ?? 0, options: [[0, 'None'], [1, 'Low'], [2, 'Medium'], [3, 'High']] };
-  const date = { name: 'date', label: 'Date', type: 'date', value: v.date || ui.sel }, note = { name: 'note', label: 'Note (optional)', value: v.note }, at = { name: 'time', label: 'Time (optional)', type: 'time', value: v.time };
+  const date = { name: 'date', label: 'Date', type: 'date', value: did && (v.date || ui.sel) > today() ? today() : v.date || ui.sel }, cost = costFields(v), note = { name: 'note', label: can ? 'Note or list (optional)' : 'Note (optional)', type: 'area', value: v.note }, at = { name: 'time', label: 'Time (optional)', type: 'time', value: v.time };
   const none = { name: 'none', label: 'No date, do it anytime', type: 'check', value: 'title' in v ? v.none : ui.pages.at(-1)?.k === 'anytime' };
-  const more = { task: [none, date, { name: 'project', label: 'Project', type: 'select', value: v.project || '', options: [['', 'No project'], ...S.items.filter(i => i.kind === 'project').map(p => [p.id, p.title])] }, pri, note], todo: [none, date, { name: 'list', label: 'List', type: 'select', value: list, options: l }, pri, note], event: [date, at, { name: 'cat', label: 'Category', type: 'select', value: v.cat || 'personal', options: [['personal', 'Personal'], ['work', 'Work']] }, note], block: [date, at], note: [] }[t];
+  const place = { name: 'project', label: 'Project', type: 'select', value: v.project || '', options: [['', 'No project'], ...S.items.filter(i => i.kind === 'project').map(p => [p.id, p.title])] }, where = { name: 'list', label: 'List', type: 'select', value: list, options: l }, home = t === 'task' ? place : where;
+  const more = did ? [...cost, date, home, note] : can ? [none, date, home, ...cost, pri, note] : { event: [date, at, ...cost, { name: 'cat', label: 'Category', type: 'select', value: v.cat || 'personal', options: [['personal', 'Personal'], ['work', 'Work']] }, note], block: [date, at], note: [], want: [{ name: 'wlist', label: 'List', type: 'select', value: v.wlist || ui.listAt || S.lists[0]?.id, options: S.lists.map(k => [k.id, k.title]) }, note] }[t];
   const was = $('#dlg').open;
-  show(`Add to ${ui.sel === today() ? 'today' : fmt(ui.sel, { weekday: 'short', month: 'short', day: 'numeric' })}`, html`<form data-f="quick"><div class="add" style="margin:0 0 12px"><input class="fi" name="title" maxlength="300" value="${v.title ?? ''}" placeholder="${{ task: 'Work task', todo: 'Life to-do', event: 'Event', block: 'Time block', note: 'Write it down' }[t]}" aria-label="Title" autocomplete="off" enterkeyhint="done" required autofocus><button class="btn p">Add</button></div>
-    <div class="seg" role="group" aria-label="Type">${TYPES.filter(([k]) => k !== 'todo' || l.length).map(([k, n]) => html`<button type="button" data-a="quickType" data-x="${k}" aria-pressed="${k === t}">${n}</button>`)}</div>${fields(more)}</form>`);
+  show(did ? 'What did you do?' : t === 'want' ? 'Add to a list' : `Add to ${ui.sel === today() ? 'today' : fmt(ui.sel, { weekday: 'short', month: 'short', day: 'numeric' })}`, html`<form data-f="quick"><div class="add" style="margin:0 0 12px"><input class="fi" name="title" maxlength="300" value="${v.title ?? ''}" placeholder="${{ task: did ? 'Work, like Fixed the login' : 'Work task', todo: did ? 'Haircut, groceries, laundry…' : 'Life to-do', event: 'Event', block: 'Time block', note: 'Write it down', want: 'Milk, eggs, running shoes…' }[t]}" aria-label="Title" autocomplete="off" enterkeyhint="done" required autofocus><button class="btn p">Add</button></div>
+    <div class="seg" role="group" aria-label="Type">${(did ? [['task', 'Work'], ['todo', 'Life']] : TYPES).filter(([k]) => (k !== 'todo' || l.length) && (k !== 'want' || S.lists.length)).map(([k, n]) => html`<button type="button" data-a="quickType" data-x="${k}" aria-pressed="${k === t}">${n}</button>`)}</div>${can ? html`<div class="seg two" role="group" aria-label="Is it done?">${[['', 'To do'], ['1', 'Did it']].map(([k, n]) => html`<button type="button" data-a="quickDid" data-x="${k}" aria-pressed="${!!k === did}">${k ? icon('check') : ''}${n}</button>`)}</div>` : ''}${fields(more)}</form>`);
   if (was) $('#dlg [name=title]').focus();
 }
-A.quick = t => { if (TYPES.some(([k]) => k === t)) ui.type = t; if (ui.type === 'todo' && !lists().length) ui.type = 'task'; sheet(); };
-A.quickType = t => { const v = values($('#dlg form')); ui.type = t; sheet(v); };
+// Something already done is a Life thing, like a haircut, unless this is the Work tab or a type was picked.
+const asDid = () => { ui.did = true; if (ui.tab !== 'work' && !ui.picked && lists().length) ui.type = 'todo'; };
+A.quick = t => { ui.did = ui.picked = false; if (t === 'did' || (!t && ui.sel < today())) asDid(); if (t === 'did' || (!t && ui.tab === 'life' && ui.type === 'task')) ui.type = 'todo'; if (TYPES.some(([k]) => k === t)) ui.type = t; else if (!t && ui.pages.at(-1)?.k === 'lists' && S.lists.length) ui.type = 'want'; else if (ui.type === 'want') ui.type = ui.tab === 'life' ? 'todo' : 'task'; if (ui.type === 'todo' && !lists().length) ui.type = 'task'; sheet(); };
+A.quickDid = k => { const v = values($('#dlg form')); if (k) asDid(); else ui.did = false; sheet(v); };
+A.quickType = t => { const v = values($('#dlg form')); ui.type = t; ui.picked = true; sheet(v); };
+// Something already done: it is ticked on its day and its price goes to Money, in one go.
+function didOther(v) {
+  const work = ui.type === 'task', d = !v.date || v.date > today() ? actDay() : v.date, x = { title: v.title, note: v.note, ...(work ? { project: v.project } : { block: v.list }) }, r = !work && activityFor(S, { ...x, block: v.list }), p = {}, nid = uid(); setCost(p, v.cost, v.costCat); close();
+  undoable(`${v.title}: done${d === today() ? '' : ` on ${md(d)}`}${costText(p)}`, () => {
+    if (!work) ui.list = v.list;
+    if (!r) return logCost(S, newTodo({ id: nid, ...x, ...p, done: d }));
+    logDid(S, r, d, v.note); const e = S.entries.find(k => k.kind === 'did' && k.itemId === r.id && k.date === d); if (p.cost) { setCost(e, cents((e.cost || 0) + p.cost), p.costCat); logCost(S, e); } // it has a tile already
+  }, ok(d), p.cost ? null : ['Add price', () => { const e = r && S.entries.find(k => k.kind === 'did' && k.itemId === r.id && k.date === d); A.price(e ? e.id : nid); }]);
+}
 F.quick = v => {
   if (!v.title) return;
   if (ui.type === 'note') { close(); return undoable('Note saved', () => { add({ kind: 'note', block: '', text: v.title, date: today() }); }); }
+  if (ui.type === 'want') { const l = listOf(S, v.wlist); if (!l) return; ui.listAt = l.id; close(); return undoable(`${v.title}: on ${l.title}`, () => { addWants(S, l, v.title, v.note ? { note: v.note } : {}); }); }
+  if (ui.did && ['task', 'todo'].includes(ui.type)) return didOther(v);
   const t = ui.type, free = !!v.none && ['task', 'todo'].includes(t), d = free ? '' : v.date || ui.sel; close();
   undoable(`${v.title}: added${free ? ' to Anytime tasks' : d === ui.sel ? '' : ` to ${md(d)}`}`, () => {
-    if (t === 'task') newTodo({ title: v.title, project: v.project, due: d, pri: +v.pri, note: v.note });
-    else if (t === 'todo') { ui.list = v.list; newTodo({ title: v.title, block: v.list, due: d, pri: +v.pri, note: v.note }); }
-    else if (t === 'event') newEventItem({ title: v.title, date: d, time: v.time.slice(0, 5), cat: v.cat, note: v.note });
+    if (t === 'task') readCost(newTodo({ title: v.title, project: v.project, due: d, pri: +v.pri, note: v.note }), v);
+    else if (t === 'todo') { ui.list = v.list; readCost(newTodo({ title: v.title, block: v.list, due: d, pri: +v.pri, note: v.note }), v); }
+    else if (t === 'event') readCost(newEventItem({ title: v.title, date: d, time: v.time.slice(0, 5), cat: v.cat, note: v.note }), v);
     else ((S.days[d] ??= {}).schedule ??= scheduleFor(S, d, today())).push({ id: uid(), title: v.title, time: v.time.slice(0, 5), done: false });
   }, ok(d));
 };

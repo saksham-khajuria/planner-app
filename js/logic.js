@@ -51,7 +51,7 @@ export const rhythmText = r => r.per === 'any' ? 'no target' : r.per === 'days' 
 export function makeActivity(S, id, now) {
   const i = S.items.findIndex(x => x.id === id), x = S.items[i];
   S.items[i] = { id: x.id, kind: 'rhythm', title: x.title, block: x.block, per: 'any', n: 1, from: x.done && x.done < now ? x.done : now };
-  if (x.done) S.entries.push({ id: uid(), kind: 'did', itemId: x.id, date: x.done, note: x.note || '', mins: 0 });
+  if (x.done) { const e = { id: uid(), kind: 'did', itemId: x.id, date: x.done, note: x.note || '', mins: 0 }; S.entries.push(e); moveCost(S, x, e); }
 }
 
 export const sameName = (a, b) => { const k = s => s.toLowerCase().replace(/[?!.\s]+$/, '').replace(/\s+/g, ' ').trim(); return k(a) === k(b); };
@@ -94,6 +94,46 @@ export function planFor(x, day, at = '') {
   const late = !!x.due && day > x.due; if (late) { x.due = day; delete x.from; } else if (day !== x.due) x.plan = day;
   if (at) x.at = at; return late;
 }
+/* ---------- lists: things to buy or do one day ---------- */
+// Lists hold `want` items, which are never due and never scored. A list with `trip` is finished in one go, like groceries: it is given a day by a
+// to-do that names it in `list`. In the others each thing is finished alone, and becomes a to-do that remembers its list in `want`.
+export const listOf = (S, id) => S.lists.find(l => l.id === id);
+export const wantsIn = (S, id) => S.items.filter(x => x.kind === 'want' && x.list === id);
+export const tripFor = (S, id) => S.items.find(x => x.kind === 'todo' && x.list === id && !x.done);
+const homeFor = S => { const l = (S.tabs.find(t => t.id === 'life')?.blocks || []).filter(b => ['area', 'todo'].includes(b.type)); return (l.find(b => /^admin$/i.test(b.title)) || l[0])?.id || ''; };
+const plainTodo = (S, o) => { const x = { id: uid(), kind: 'todo', block: homeFor(S), due: '', pri: 0, done: '', note: '', top: '', topAt: 0, ...o }; S.items.push(x); return x; };
+const dropItem = (S, x) => { S.items = S.items.filter(i => i !== x); S.entries = S.entries.filter(e => e.id !== costId(x.id)); };
+// "milk, eggs" is two things on a list like groceries. Something already there is not added again.
+export function addWants(S, l, text, more = {}) {
+  const names = (l.trip ? text.split(/[,;\n]+/) : [text]).map(t => t.trim()).filter(Boolean), added = [], had = [];
+  for (const title of names) { const old = wantsIn(S, l.id).find(x => sameName(x.title, title)); if (old) { if (more.note && !old.note) old.note = more.note; delete old.got; had.push(old); } else { const x = { id: uid(), kind: 'want', title, list: l.id, note: '', ...more }; S.items.push(x); added.push(x); } }
+  return { added, had };
+}
+export function planTrip(S, l, day, at = '') {
+  let t = tripFor(S, l.id); if (!day) { if (t) dropItem(S, t); return; }
+  t ??= plainTodo(S, { title: l.title, list: l.id }); planFor(t, day, at); return t;
+}
+// What finishing now would take off the list: the ticked things, or everything when nothing is ticked.
+export const tripTakes = (S, id) => { const l = wantsIn(S, id), got = l.filter(x => x.got); return got.length ? got : l; };
+export function finishTrip(S, l, date, amount, cat) {
+  const out = tripTakes(S, l.id), t = tripFor(S, l.id) || plainTodo(S, { title: l.title, list: l.id });
+  t.done = date; t.note = out.map(x => (x.note ? `${x.title} (${x.note})` : x.title)).join('\n'); if (amount) setCost(t, amount, cat); logCost(S, t);
+  const gone = new Set(out); S.items = S.items.filter(x => !gone.has(x)); return { trip: t, n: out.length };
+}
+// One thing leaves its list: finished today, or given a day.
+export function takeWant(S, w, { done = '', day = '', at = '' }) {
+  const x = plainTodo(S, { title: w.title, note: w.note, want: w.list, done, ...(w.cost ? { cost: w.cost, costCat: w.costCat } : {}) });
+  S.items = S.items.filter(i => i !== w); if (day) planFor(x, day, at); logCost(S, x); return x;
+}
+// Not done after all, or no day after all: what came from a list goes back to it. Returns false for any other to-do.
+export function backToList(S, x) {
+  const l = listOf(S, x.list || x.want); if (!l) return false;
+  if (x.want) { addWants(S, { ...l, trip: false }, x.title, { note: x.note, ...(x.cost ? { cost: x.cost, costCat: x.costCat } : {}) }); dropItem(S, x); return true; }
+  for (const line of x.done ? x.note.split('\n').filter(Boolean) : []) { const m = /^(.*\S) \((.*)\)$/.exec(line); addWants(S, { ...l, trip: false }, m ? m[1] : line, m ? { note: m[2] } : {}); }
+  if (!dayOf(x) || S.items.some(t => t !== x && t.kind === 'todo' && t.list === l.id && !t.done)) dropItem(S, x); else { x.done = ''; x.note = ''; logCost(S, x); }
+  return true;
+}
+
 export const byTodo = (a, b) => (!!a.done - !!b.done) || (dayOf(a) || '9').localeCompare(dayOf(b) || '9') || (a.at || '99').localeCompare(b.at || '99') || (b.pri || 0) - (a.pri || 0);
 // Counts towards the day's score: due that day, overdue today, or finished that day.
 export function todoDue(x, date, now) {
@@ -131,14 +171,15 @@ export function pruneProject(S, id) {
   for (const x of S.items) if (isTask(x) && x.project === id) x.was = p.title;
   S.items = S.items.filter(x => x !== p); return true;
 }
-export function finishTask(S, x, date) { x.done = date; if (S.focus === x.id) S.focus = ''; return pruneProject(S, x.project); }
+export function finishTask(S, x, date) { x.done = date; logCost(S, x); if (S.focus === x.id) S.focus = ''; return pruneProject(S, x.project); }
 export function reopenTask(S, x) {
-  x.done = '';
+  x.done = ''; logCost(S, x);
   if (x.project && !S.items.some(p => p.id === x.project)) S.items.push({ id: x.project, kind: 'project', title: x.was || 'Project' });
 }
 
 /* ---------- day score ---------- */
-const itemOf = (S, x, wait = false) => ({ wait, key: x.id, kind: 'todo', task: isTask(x), title: x.title, on: !!x.done, a: 'todo', x: x.id, day: dayOf(x), due: x.due, plan: x.plan, at: x.at, from: x.from, done: x.done, note: x.note, ...(x.mins && !x.done ? { sub: `${hm(x.mins)} planned` } : {}) });
+export const tripText = (S, x) => { const n = wantsIn(S, x.list).length; return n ? `${n} thing${n > 1 ? 's' : ''} on the list` : 'Nothing on the list yet'; };
+const itemOf = (S, x, wait = false) => ({ wait, key: x.id, kind: 'todo', task: isTask(x), title: x.title, on: !!x.done, a: 'todo', x: x.id, day: dayOf(x), due: x.due, plan: x.plan, at: x.at, from: x.from, done: x.done, note: x.note, ...(x.mins && !x.done ? { sub: `${hm(x.mins)} planned` } : x.list && !x.done ? { sub: tripText(S, x) } : {}) });
 export const countFor = (S, ref, date) => S.entries.find(e => e.kind === 'count' && e.ref === ref && e.date === date)?.n || 0;
 export const rateFor = (S, ref, date) => S.entries.find(e => e.kind === 'rate' && e.ref === ref && e.date === date)?.n || 0;
 export const trackOn = (S, ref, date) => S.entries.some(e => e.kind === 'track' && e.ref === ref && e.date === date);
@@ -222,14 +263,15 @@ export const carried = (S, date) => doneOn(S, date).filter(x => CARRIED.includes
 // Everything finished or logged on a date, whichever screen it came from.
 export function doneOn(S, date) {
   const item = id => S.items.find(x => x.id === id), block = id => S.tabs.flatMap(t => t.blocks).find(b => b.id === id), out = [];
-  for (const w of workOn(S, date)) out.push({ kind: 'work', id: w.x.id, title: w.x.title, finished: w.finished, sub: [w.finished ? 'Task finished' : `${share(w.made)} of the task`, projectOf(S, w.x)].filter(Boolean).join(' · '), note: w.steps.join(', ') });
-  for (const x of S.items) if (!isTask(x) && (x.kind === 'todo' || x.kind === 'event') && x.done === date) out.push({ kind: x.kind, id: x.id, title: x.title, sub: x.kind === 'event' ? 'Event' : 'To-do', note: x.note });
+  for (const w of workOn(S, date)) out.push({ kind: 'work', id: w.x.id, title: w.x.title, finished: w.finished, ...(w.finished && w.x.cost ? { amount: w.x.cost } : {}), sub: [w.finished ? 'Task finished' : `${share(w.made)} of the task`, projectOf(S, w.x)].filter(Boolean).join(' · '), note: w.steps.join(', ') });
+  for (const x of S.items) if (!isTask(x) && (x.kind === 'todo' || x.kind === 'event') && x.done === date) out.push({ kind: x.kind, id: x.id, title: x.title, sub: x.kind === 'event' ? 'Event' : 'To-do', note: x.note, ...(x.cost ? { amount: x.cost } : {}) });
   for (const s of S.days[date]?.schedule || []) if (s.done) out.push({ kind: 'slot', id: s.id, title: s.title, sub: 'Time block' });
   const es = S.entries.filter(e => e.date === date), of = k => es.filter(e => e.kind === k);
-  for (const e of of('did')) if (item(e.itemId)) out.push({ kind: 'did', id: e.id, title: item(e.itemId).title, sub: 'Activity', note: e.note, mins: e.mins });
+  for (const e of of('did')) if (item(e.itemId)) out.push({ kind: 'did', id: e.id, title: item(e.itemId).title, sub: 'Activity', note: e.note, mins: e.mins, ...(e.cost ? { amount: e.cost } : {}) });
   const n = of('session').length; if (n) out.push({ kind: 'session', id: '', title: `${n} Pomodoro${n > 1 ? 's' : ''}`, sub: `${of('session').reduce((a, e) => a + e.mins, 0)} min`, note: [...new Set(of('session').map(e => e.label).filter(Boolean))].join(', ') });
   for (const k of ['count', 'rate', 'track']) for (const e of of(k)) if (block(e.ref)) out.push({ kind: k, id: e.ref, title: block(e.ref).title, sub: k === 'count' ? `${e.n} of ${block(e.ref).goal}` : k === 'rate' ? `${e.n} of 5` : 'Marked' });
-  for (const e of of('expense')) out.push({ kind: 'expense', id: e.id, title: e.title, sub: e.cat, amount: e.amount });
+  const said = new Set(out.filter(x => x.amount).map(x => costId(x.id))); // its price is on its own row already
+  for (const e of of('expense')) if (!said.has(e.id)) out.push({ kind: 'expense', id: e.id, title: e.title, sub: e.cat, amount: e.amount });
   for (const e of of('paid')) out.push({ kind: 'paid', id: e.ref, title: e.title, sub: 'Bill paid', amount: e.amount });
   for (const x of S.items) if (x.kind === 'note' && x.date === date) out.push({ kind: 'note', id: x.id, title: x.text, sub: 'Note' });
   return out;
@@ -302,6 +344,29 @@ export function catsOf(S) {
 export function catName(S, name) { const n = (name || '').trim().replace(/\s+/g, ' ').slice(0, 30).trim(); return knownCat(S, n) || n; }
 // The category this text names, if there is one: "bills and rent" and "Rent" both mean Bills & rent.
 export const knownCat = (S, name) => { const k = s => s.toLowerCase().replace(/\band\b/g, '&').replace(/\s+/g, ' ').trim(), n = k(name || ''); return catsOf(S).find(c => k(c) === n) || (/^(bills?|rent|bills? & rents?|rent & bills?)$/.test(n) ? BILLS : ''); };
+// A to-do, task, event or logged activity can carry a price. Once it is done, the price is an expense whose id names what it was for,
+// so there is only ever one, on every device.
+export const costId = id => `cost-${id}`;
+export const costOwner = (S, e) => (e.id.startsWith('cost-') ? [...S.items, ...S.entries].find(x => x.cost && costId(x.id) === e.id) : undefined);
+const GUESS = [[/grocer|supermarket/, 'Groceries'], [/lunch|dinner|breakfast|brunch|coffee|pizza|restaurant|food|snack|takeout/, 'Food'], [/\brent\b|electric|internet|phone bill|utilit|\bbills?\b/, 'Bills & rent'], [/uber|lyft|taxi|\bbus\b|train|flight|\bgas\b|fuel|parking|metro/, 'Transport'], [/doctor|dentist|pharmac|medicine|therap|\bgym\b|vitamin|clinic/, 'Health'], [/hair\s?cut|barber|salon|laundry|toiletr|soap|shampoo|repair/, 'Needs'], [/movie|game|ps\s?5|concert|cinema|clothes|shoes|shirt/, 'Wants']];
+// The category used last time for the same thing, or one that fits its name.
+export function guessCat(S, title) {
+  const old = S.entries.findLast(e => e.kind === 'expense' && sameName(e.title, title)); if (old) return old.cat;
+  const hit = GUESS.find(([k]) => k.test(title.toLowerCase())); return (hit && knownCat(S, hit[1])) || 'Other';
+}
+export function setCost(x, amount, cat = '') { const n = Math.min(1e9, Math.max(0, cents(amount))); if (n) { x.cost = n; x.costCat = cat; } else { delete x.cost; delete x.costCat; } }
+// Bring Money in line with one thing: add, change or take away its expense.
+export function logCost(S, x) {
+  const id = costId(x.id), old = S.entries.find(e => e.id === id), date = x.kind === 'did' ? x.date : x.done, title = x.kind === 'did' ? S.items.find(i => i.id === x.itemId)?.title : x.title;
+  if (!x.cost || !date) { if (old) S.entries = S.entries.filter(e => e !== old); return; }
+  const v = { date, title: title || 'Untitled', amount: x.cost, cat: x.costCat || old?.cat || guessCat(S, title || '') };
+  if (old) Object.assign(old, v); else S.entries.push({ id, kind: 'expense', ...v });
+}
+// A planned activity becomes a record; its price goes with it and adds to that day's.
+export function moveCost(S, from, to) {
+  if (!from.cost || !to) return; const cat = to.costCat || from.costCat || ''; S.entries = S.entries.filter(e => e.id !== costId(from.id));
+  setCost(to, cents((to.cost || 0) + from.cost), cat); logCost(S, to);
+}
 export const cents = n => Math.round((Number(n) || 0) * 100) / 100;
 // A month uses its own income and budget, or the latest earlier month's.
 export function budgetFor(S, m) {
@@ -394,4 +459,36 @@ export function revert(S, d) {
     for (const x of restore) { const i = S[k].findIndex(y => y.id === x.id); if (i < 0) S[k].push(x); else S[k][i] = x; }
   }
   if (d.next !== undefined) S.next = d.next;
+}
+
+/* ---------- layout ---------- */
+// Three sizes: S is a square, M is full width with the first few rows, L shows everything. These lists say which fit a block.
+const LISTS = ['due', 'schedule', 'donelist', 'coming', 'latest', 'projects', 'worklog', 'monthlist', 'expenses', 'bills', 'todo', 'rhythm', 'events', 'notes', 'area', 'grid', 'anytime', 'lists'];
+export const TILES = ['area', 'grid', 'anytime', 'lists']; // small unless someone makes them bigger
+export const sizesOf = type => (['week', 'tasks'].includes(type) ? ['L'] : LISTS.includes(type) ? ['S', 'M', 'L'] : ['S', 'L']);
+// The phone and the laptop each keep their own size and order.
+export const sizeKey = wide => (wide ? 'wsize' : 'size');
+export const sizeOf = (b, wide) => (sizesOf(b.type).includes(b[sizeKey(wide)]) ? b[sizeKey(wide)] : TILES.includes(b.type) ? 'S' : 'L');
+export function setSize(b, wide, z) { if (z === 'L' && !TILES.includes(b.type)) delete b[sizeKey(wide)]; else b[sizeKey(wide)] = z; }
+// Two columns for the laptop. `side` places what nobody has moved, and anything added since.
+export function columns(tab, side) {
+  const left = new Map(tab.blocks.map((b, i) => [b.id, [b, i]])), out = [0, 1].map(k => (tab.wide?.[k] || []).flatMap(id => { const hit = left.get(id); left.delete(id); return hit ? [hit[0]] : []; }));
+  for (const [b, i] of left.values()) out[side(b, i) ? 1 : 0].push(b);
+  return out;
+}
+// Widths out of six. Small ones next to each other share a row. `free` ones, never resized, stretch to fill it.
+export function spans(list, wide) {
+  const out = list.map(() => 6);
+  for (let i = 0; i < list.length; i++) {
+    if (!list[i].small) continue; let n = i; while (list[n + 1]?.small) n++;
+    const run = list.slice(i, n + 1), free = run.every(x => x.free), w = run.length === 1 && free ? 6 : wide && (run.length > 2 || !free) ? 2 : 3;
+    for (let k = i; k <= n; k++) out[k] = w; i = n;
+  }
+  return out;
+}
+// Pulling a corner by dx, dy picks the nearest size that the block has. `step` is a quarter of the column.
+export function pullTo(from, sizes, dx, dy, step) {
+  let z = from;
+  if (from === 'S') { if (dx > step || dy > 60) z = dy > 150 ? 'L' : 'M'; } else if (dx < -step) z = 'S'; else if (dy < -60) z = from === 'L' ? 'M' : 'S'; else if (dy > 60) z = 'L';
+  return sizes.includes(z) ? z : z === 'M' ? (from === 'S' ? 'L' : 'S') : from;
 }
