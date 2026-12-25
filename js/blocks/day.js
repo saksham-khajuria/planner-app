@@ -5,7 +5,7 @@ import { bar, weekHead } from '../charts.js';
 import { scene, pebble, slope, phaseOf } from '../climb.js';
 import { theme } from '../looks.js';
 import { today, addDays, weekOf, weekStart, monthOf, addMonths, monthDays, pct, dayGroups, scoreOf, tabItems, scheduleFor, eventsOn, onDay, doneOn, tally, markers, didDates, rhythmText, pomosOn, isTask, openTasks, projectOf, progress, workOn, workText, todoOn, byTodo, hm, timeOn, dayOf, carried, doneIn, spanRange, spanMove, daysBetween, uid, activityFor, logDid, setCost, logCost, cents, listOf, addWants } from '../logic.js';
-import { newTodo, costFields, readCost, costText, actDay } from './todo.js';
+import { newTodo, timeFields, readTime, costFields, readCost, costText, actDay } from './todo.js';
 import { showing } from './now.js';
 import { eventRow, newEvent, newEventItem } from './general.js';
 
@@ -132,7 +132,7 @@ function sheet(v = {}) {
   const date = { name: 'date', label: 'Date', type: 'date', value: did && (v.date || ui.sel) > today() ? today() : v.date || ui.sel }, cost = costFields(v), note = { name: 'note', label: can ? 'Note or list (optional)' : 'Note (optional)', type: 'area', value: v.note }, at = { name: 'time', label: 'Time (optional)', type: 'time', value: v.time };
   const none = { name: 'none', label: 'No date, do it anytime', type: 'check', value: 'title' in v ? v.none : ui.pages.at(-1)?.k === 'anytime' };
   const place = { name: 'project', label: 'Project', type: 'select', value: v.project || '', options: [['', 'No project'], ...S.items.filter(i => i.kind === 'project').map(p => [p.id, p.title])] }, where = { name: 'list', label: 'List', type: 'select', value: list, options: l }, home = t === 'task' ? place : where;
-  const more = did ? [...cost, date, home, note] : can ? [none, date, home, ...cost, pri, note] : { event: [date, at, ...cost, { name: 'cat', label: 'Category', type: 'select', value: v.cat || 'personal', options: [['personal', 'Personal'], ['work', 'Work']] }, note], block: [date, at], note: [], want: [{ name: 'wlist', label: 'List', type: 'select', value: v.wlist || ui.listAt || S.lists[0]?.id, options: S.lists.map(k => [k.id, k.title]) }, note] }[t];
+  const more = did ? [...(t === 'todo' ? timeFields(readTime(v)) : []), ...cost, date, home, note] : can ? [none, date, home, ...cost, pri, note] : { event: [date, at, ...cost, { name: 'cat', label: 'Category', type: 'select', value: v.cat || 'personal', options: [['personal', 'Personal'], ['work', 'Work']] }, note], block: [date, at], note: [], want: [{ name: 'wlist', label: 'List', type: 'select', value: v.wlist || ui.listAt || S.lists[0]?.id, options: S.lists.map(k => [k.id, k.title]) }, note] }[t];
   const was = $('#dlg').open;
   show(did ? 'What did you do?' : t === 'want' ? 'Add to a list' : `Add to ${ui.sel === today() ? 'today' : fmt(ui.sel, { weekday: 'short', month: 'short', day: 'numeric' })}`, html`<form data-f="quick"><div class="add" style="margin:0 0 12px"><input class="fi" name="title" maxlength="300" value="${v.title ?? ''}" placeholder="${{ task: did ? 'Work, like Fixed the login' : 'Work task', todo: did ? 'Haircut, groceries, laundry…' : 'Life to-do', event: 'Event', block: 'Time block', note: 'Write it down', want: 'Milk, eggs, running shoes…' }[t]}" aria-label="Title" autocomplete="off" enterkeyhint="done" required autofocus><button class="btn p">Add</button></div>
     <div class="seg" role="group" aria-label="Type">${(did ? [['task', 'Work'], ['todo', 'Life']] : TYPES).filter(([k]) => (k !== 'todo' || l.length) && (k !== 'want' || S.lists.length)).map(([k, n]) => html`<button type="button" data-a="quickType" data-x="${k}" aria-pressed="${k === t}">${n}</button>`)}</div>${can ? html`<div class="seg two" role="group" aria-label="Is it done?">${[['', 'To do'], ['1', 'Did it']].map(([k, n]) => html`<button type="button" data-a="quickDid" data-x="${k}" aria-pressed="${!!k === did}">${k ? icon('check') : ''}${n}</button>`)}</div>` : ''}${fields(more)}</form>`);
@@ -156,7 +156,7 @@ F.quick = v => {
   if (!v.title) return;
   if (ui.type === 'note') { close(); return undoable('Note saved', () => { add({ kind: 'note', block: '', text: v.title, date: today() }); }); }
   if (ui.type === 'want') { const l = listOf(S, v.wlist); if (!l) return; ui.listAt = l.id; close(); return undoable(`${v.title}: on ${l.title}`, () => { addWants(S, l, v.title, v.note ? { note: v.note } : {}); }); }
-  if (ui.did && ['task', 'todo'].includes(ui.type)) return didOther(v);
+  if (ui.did && ['task', 'todo'].includes(ui.type)) return didOther({ ...v, spent: readTime(v) });
   const t = ui.type, free = !!v.none && ['task', 'todo'].includes(t), d = free ? '' : v.date || ui.sel; close();
   undoable(`${v.title}: added${free ? ' to Anytime tasks' : d === ui.sel ? '' : ` to ${md(d)}`}`, () => {
     if (t === 'task') readCost(newTodo({ title: v.title, project: v.project, due: d, pri: +v.pri, note: v.note }), v);

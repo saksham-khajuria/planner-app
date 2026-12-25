@@ -1,5 +1,5 @@
 // Turns pasted commands into changes. Plain code: no AI, no network. It works on a copy, so a preview changes nothing.
-import { askOf, quickTiles, isTask, finishTask, logCost, finishTrip, listOf, wantsIn, isDate, isTime, today as realToday, uid, topFor, countFor, billPaid, cents, catsOf, catName, PRI, monthOf, pruneProject, spanOf, hm } from './logic.js';
+import { counts, unitOf, whatOf, quickTiles, isTask, finishTask, logCost, finishTrip, listOf, wantsIn, isDate, isTime, today as realToday, uid, topFor, countFor, billPaid, cents, catsOf, catName, PRI, monthOf, pruneProject, spanOf, hm } from './logic.js';
 import { Problem, fail, heading, readLine } from './paste.js';
 
 
@@ -148,7 +148,7 @@ export function runLog(text, state, now = realToday()) {
 export function instructions(S, now = realToday()) {
   const names = k => S.items.filter(i => i.kind === k).map(i => i.title), or = (l, none) => l.join(', ') || none;
   const blocks = types => S.tabs.flatMap(t => t.blocks.filter(b => types.includes(b.type)).map(b => ({ t, b })));
-  const areas = blocks(['area', 'todo']).map(({ b }) => b.title), acts = blocks(['area', 'rhythm']).map(({ b }) => [b.title, S.items.filter(i => i.kind === 'rhythm' && i.block === b.id).map(i => `${i.title}${askOf(i) === 'count' ? ` (counts ${i.unit})` : ''}`)]).filter(([, l]) => l.length);
+  const areas = blocks(['area', 'todo']).map(({ b }) => b.title), acts = blocks(['area', 'rhythm']).map(({ b }) => [b.title, S.items.filter(i => i.kind === 'rhythm' && i.block === b.id).map(i => `${i.title}${counts(i) ? ` (counts ${unitOf(i)})` : ''}${whatOf(i) ? ` (asks: ${whatOf(i)})` : ''}`)]).filter(([, l]) => l.length);
   const open = S.items.filter(i => isTask(i) && !i.done), pr = id => S.items.find(p => p.kind === 'project' && p.id === id)?.title, trackers = blocks(['counter', 'rating', 'tracker']), bills = names('bill');
   const on = n => { const d = new Date(`${now}T12:00`); d.setDate(d.getDate() + n); return d; }, say = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const day = on(0).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }), tuesday = say(on(-((on(0).getDay() + 5) % 7 || 7))), tomorrow = say(on(1));
@@ -182,10 +182,13 @@ Activity: something I do again and again, such as the ones under MY NAMES
 - [x] Life - Activity - +2 hours   (more time on a day that already has some)
 - [ ] Life - Activity - 3 hours - Plan: ${tomorrow}   (not done yet)
 - [x] Activity - Area > New activity - what I did - 1 hour   (the first time, when it is not under MY NAMES)
+- [x] Life - Cooking - pasta with pesto - 45 min   (what I did is the answer to what it "asks" under MY NAMES)
+- [x] Life - Run - 5.2 km - 30 min   (a number and a time together)
 - [x] Life - Reading - 20 pages   (only for an activity marked "counts" under MY NAMES; use its word)
 Quick log: tiles on Today for activities I tap. Only when I ask to add, change or remove one:
 - [ ] Activity - Area > Meditate - Ask: minutes - Quick log: yes   (adds the tile, logs nothing)
-- [ ] Activity - Area > Reading - Ask: pages - Quick log: yes   (Ask is what the tile asks for: minutes, a word for what I count, or nothing)
+- [ ] Activity - Area > Reading - Ask: pages - Quick log: yes   (Ask is what the tile asks for: minutes, a word for what I count, both as "km and minutes", or nothing)
+- [ ] Activity - Area > Cooking - Also ask: What did you cook?   (its own question, on top of the amount; "Also ask: no" removes it)
 - [ ] Activity - Gym - Quick log: no   (takes the tile off; the history stays)
 To-do: something to finish once: home, health, errands, travel, paperwork, or something I want to get to one day
 - [ ] Life - To-do
@@ -210,6 +213,7 @@ ${trackers.length ? 'log | Tab | Tracker | number\n' : ''}${bills.length ? 'paid
 SOMETHING I DID THAT IS NOT UNDER MY NAMES
 If I give a price, or it is plainly an errand such as a haircut, it is a one-off: do not ask. Otherwise ask: "Is X a one-off, or something you will do again?" One-off: a finished to-do, [x] Life - Area > Title. Again: a new Activity in the area that fits best. Skip the question if I already said, or if I ask you to add it as an activity.${fun ? `
 Games, movies, shows and other play belong in ${fun}. Do not ask about these: log them as an activity there, adding it if it is new.` : ''}
+If I did an activity marked "asks" and left out the answer or how long it took, ask me for what is missing, once. All of it is optional: if I do not know or do not care, write the line without it.
 Keep activity names short and general (Guitar, Movie). Put the details in "what I did": the song, the film, the name of the game.
 Once you have added an activity, treat it as one of MY NAMES for the rest of this chat.
 

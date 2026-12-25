@@ -340,4 +340,5 @@ body:has(.arrbar) #fab{display:none}[data-view=wide] body:has(.arrbar) #toast{bo
 .seg:has(>:nth-child(6)) button{padding-inline:2px}@media(max-width:350px){.seg:has(>:nth-child(6)) button{font-size:12.5px}}
 /* quick log: amounts to tap */
 .amts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0 4px}.amts .btn{justify-content:center;min-height:52px;padding-inline:4px;font-size:15px;white-space:nowrap}.amts.wrap{display:flex;flex-wrap:wrap;margin-top:10px}.amts.wrap .btn{min-height:44px;padding-inline:16px;white-space:normal}
-form:not(:has([name=ask] option[value=count]:checked)) label:has([name=unit]){display:none}
+form:not(:has([name=ask] option:is([value=count],[value=both]):checked)) label:has([name=unit]){display:none}
+.qf{margin-top:16px}.qf label{display:block;font-weight:600;margin-bottom:8px}.qf .amts{margin:0 0 8px}.qf .fi+.amts{margin:8px 0 0}.qf .amts .btn[aria-pressed=true]{background:var(--ink);color:var(--card);border-color:var(--ink)}.act small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}

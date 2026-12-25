@@ -1,7 +1,7 @@
 import { S } from '../db.js';
 import { html, A, F, BLOCKS, card, check, ib, icon, time, empty, addForm, commit, undoable, toast, edit, form, cash, close, item, add, ui, col, md, plural, render } from '../ui.js';
 import { bar } from '../charts.js';
-import { today, byTodo, PRI, pct, topFor, isTask, pruneProject, activityFor, logDid, hm, dayOf, catsOf, setCost, logCost, moveCost, guessCat, askOf, setAsk, costId, listOf, backToList } from '../logic.js';
+import { today, byTodo, PRI, pct, topFor, isTask, pruneProject, activityFor, logDid, hm, dayOf, catsOf, setCost, logCost, moveCost, guessCat, askOf, setAsk, counts, unitOf, costId, listOf, backToList } from '../logic.js';
 
 const PCOL = ['', 'sage', 'peach', 'coral'];
 export const actDay = () => (ui.sel > today() ? today() : ui.sel); // ticks on a future day count for today
@@ -9,7 +9,7 @@ export const actDay = () => (ui.sel > today() ? today() : ui.sel); // ticks on a
 export const timeFields = (n = 0) => [{ name: 'hours', label: 'Hours (optional)', type: 'number', min: 0, max: 24, value: Math.floor(n / 60) || '' }, { name: 'mins', label: 'Minutes (optional)', type: 'number', min: 0, max: 1440, value: n % 60 || '' }];
 export const readTime = v => Math.min(1440, Math.max(0, Math.round((+v.hours || 0) * 60 + (+v.mins || 0))));
 // What a quick log tile asks for. The unit only shows for a number.
-export const askFields = r => [{ name: 'ask', label: 'When I tap it, ask for', type: 'select', value: askOf(r || {}), options: [['mins', 'Minutes'], ['count', 'A number, like pages'], ['none', 'Nothing, just tick it']] }, { name: 'unit', label: 'What do you count?', value: r?.unit, hint: 'pages' }];
+export const askFields = r => [{ name: 'ask', label: 'When I tap it, ask for', type: 'select', value: r ? askOf(r) : '', options: [...(r ? [] : [['', 'Pick for me']]), ['mins', 'Minutes'], ['count', 'A number, like pages'], ['both', 'Minutes and a number'], ['none', 'Nothing, just tick it']] }, { name: 'unit', label: 'What do you count?', value: r && counts(r) ? unitOf(r) : '', hint: 'pages' }];
 export const readAsk = (r, v) => setAsk(r, v.ask, v.unit);
 // What it cost. The category only shows once there is a price, and can be left to the planner.
 export const costFields = (x, o = {}) => [{ name: 'cost', label: 'Price (optional)', type: 'number', min: 0, step: '0.01', value: x?.cost || '', hint: '0.00', ...o }, { name: 'costCat', label: 'Money category', type: 'select', value: x?.costCat || '', options: [['', 'Pick for me'], ...catsOf(S).map(c => [c, c])] }];
@@ -42,7 +42,7 @@ A.todo = id => { const x = item(id), from = listOf(S, x.list || x.want);
   if (from && x.list && !x.done) return A.tripDone(x.list); // a grocery day: ask what it cost, then empty the list
   if (from && x.done) return undoable(`${x.title}: not done${x.want ? `, back on ${from.title}` : ''}`, () => { backToList(S, item(id)); }, [x.done, dayOf(x)].filter(k => k && k <= today()));
    if (isTask(x)) return A[x.done ? 'reopen' : 'finish'](id); const d = actDay(), was = x.done, r = !was && activityFor(S, x);
-  if (r) return undoable(`${x.title}: done${x.mins ? `, ${hm(x.mins)}` : ''}${costText(x)}`, () => { S.items = S.items.filter(i => i !== x); logDid(S, r, d, x.note, x.mins, true); moveCost(S, x, S.entries.find(e => e.kind === 'did' && e.itemId === r.id && e.date === d)); }, [d, dayOf(x)].filter(k => k && k <= today())); // a planned activity becomes a record
+  if (r) return undoable(`${x.title}: done${x.mins ? `, ${hm(x.mins)}` : ''}${costText(x)}`, () => { S.items = S.items.filter(i => i !== x); logDid(S, r, d, x.note, x.mins, true); moveCost(S, x, S.entries.find(e => e.kind === 'did' && e.itemId === r.id && e.date === d)); }, [d, dayOf(x)].filter(k => k && k <= today()), ['Add details', () => A.didNote(S.entries.find(e => e.kind === 'did' && e.itemId === r.id && e.date === d)?.id)]); // a planned activity becomes a record
   undoable(was ? `${x.title}: not done` : `${x.title}: done${costText(x)}`, () => { x.done = was ? '' : d; logCost(S, x); }, [d, was, dayOf(x)].filter(k => k && k <= today()), was || x.cost ? null : ['Add price', () => A.price(id)]); };
 A.didIt = id => { close(); A.todo(id); }; // the button in the editor
 A.star = id => {

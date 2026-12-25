@@ -79,28 +79,46 @@ export function logDid(S, r, date, note = '', mins = 0, more = false, n = 0) {
   const old = JSON.stringify(e);
   if (note && !e.note.toLowerCase().includes(note.toLowerCase())) e.note = [e.note, note].filter(Boolean).join(', ');
   if (mins) e.mins = Math.min(1440, more ? e.mins + mins : mins);
-  if (n) e.n = more ? (e.n || 0) + n : n;
+  if (n) e.n = more ? round2((e.n || 0) + n) : n;
   return JSON.stringify(e) !== old;
 }
 // A planned activity is a to-do with the activity's name in the same area.
 export const activityFor = (S, x) => S.items.find(r => r.kind === 'rhythm' && r.block === x.block && sameName(r.title, x.title));
 
 /* ---------- quick log ---------- */
-// What a tile asks for when it is tapped: minutes unless `ask` says 'count' (of a `unit`, like pages) or 'none'.
-export const askOf = r => r.ask || 'mins';
-export function setAsk(r, ask, unit = '') { if (ask === 'mins') delete r.ask; else r.ask = ask; if (ask === 'count') r.unit = unit.trim().slice(0, 20) || 'times'; else delete r.unit; }
+// What it asks for: 'mins', 'count' (of a `unit`, like pages), 'both' or 'none'. Until `ask` is set it is minutes, and km too for a run or a ride.
+const FAR = /\brun(ning)?\b|\bjog|\bwalk|\bhik(e|ing)\b|\bcycl(e|ing)\b|\bbik(e|ing)\b/;
+const far = r => FAR.test((r.title || '').toLowerCase());
+export const askOf = r => r.ask || (far(r) ? 'both' : 'mins');
+export const counts = r => ['count', 'both'].includes(askOf(r)), times = r => ['mins', 'both'].includes(askOf(r));
+export const unitOf = r => r.unit || (far(r) ? 'km' : 'times');
+export function setAsk(r, ask, unit = '') { // '' goes back to what fits the name
+  delete r.ask; delete r.unit; const u = unit.trim().slice(0, 20); if (!ask) return;
+  if (ask !== askOf(r) || (counts(r) && u && u !== unitOf(r))) { r.ask = ask; if (counts(r)) r.unit = u || unitOf(r); }
+}
+export const round2 = n => Math.round(n * 100) / 100;
 const units = (n, u = 'times') => `${n} ${n === 1 ? u.replace(/([^s])s$/, '$1') : u}`;
 // "20 min", "20 pages", or nothing when it was only ticked.
-export const amountText = (r, e) => [e.mins && hm(e.mins), e.n && units(e.n, r.unit)].filter(Boolean).join(', ');
+export const amountText = (r, e) => [e.mins && hm(e.mins), e.n && units(e.n, unitOf(r))].filter(Boolean).join(', ');
 // "20 pages", "+20 pages", "20 more pages" or just "20", for something that counts pages. null when it is anything else.
 export function countOf(text, r) {
-  if (askOf(r) !== 'count') return null; const m = /^(\+|another\s+)?\s*(\d{1,6})(\s+more)?(?:\s+(.+))?$/i.exec(text.trim()), one = u => u.toLowerCase().trim().replace(/s$/, '');
-  return m && +m[2] && (!m[4] || one(m[4]) === one(r.unit)) ? { n: +m[2], more: !!(m[1] || m[3]) } : null;
+  if (!counts(r)) return null; const m = /^(\+|another\s+)?\s*(\d{1,6}(?:\.\d{1,2})?)(\s+more)?(?:\s*([a-z].*))?$/i.exec(text.trim()), one = u => u.toLowerCase().trim().replace(/^(kms|kilomet(er|re)s?)$/, 'km').replace(/s$/, '');
+  return m && +m[2] && (!m[4] || one(m[4]) === one(unitOf(r))) ? { n: +m[2], more: !!(m[1] || m[3]) } : null;
 }
+// The question that goes with it, like "What did you cook?". Guessed from the name until `what` is set; '' asks nothing.
+// Only for things where the name leaves out the interesting part. Laundry, a run or meditating say it all already.
+const WHATS = [[/\bcook|\bmeal|\bbak(e|ing)\b/, 'What did you cook?'], [/\bps\s?\d|xbox|nintendo|\bgam(e|es|ing)\b/, 'What did you play?'], [/\bedit(ing)?\b|\bcoding\b|side project/, 'What did you work on?'], [/\bmovies?\b|\bfilms?\b|\bshows?\b|\bseries\b|\btv\b|youtube|anime|\bwatch/, 'What did you watch?'], [/\bread(ing)?\b|\bbooks?\b/, 'What did you read?'],
+  [/\bgym\b|workout|\bweights?\b|\blift|strength/, 'What did you train?'], [/guitar|piano|drums|violin|\bsing/, 'What did you play?'], [/\bdraw|paint|sketch|\bcraft/, 'What did you make?'], [/\bstudy|\blearn|\bcourse\b|\bclass\b/, 'What did you study?'], [/\bclean(ing)?\b|\btidy|^chores?$/, 'What did you clean?']];
+export const whatOf = r => r.what ?? (askOf(r) === 'none' ? '' : WHATS.find(([k]) => k.test((r.title || '').toLowerCase()))?.[1] || '');
+// More than one thing to fill in, so a tick opens the sheet.
+export const asksMore = r => !!whatOf(r) || askOf(r) === 'both';
+export function setWhat(r, text) { delete r.what; const t = text.trim().slice(0, 80); if (t !== whatOf(r)) r.what = t; }
+// What was answered lately, newest first, to pick with one tap.
+export const lately = (S, r, n = 4) => [...new Set(S.entries.filter(e => e.kind === 'did' && e.itemId === r.id && e.note && e.note.length <= 40 && !e.note.includes('\n')).sort((a, b) => b.date.localeCompare(a.date)).map(e => e.note))].slice(0, n);
 // Amounts to offer: the last few used, then common ones, smallest first.
-export function amountsFor(S, r) {
-  const count = askOf(r) === 'count', got = S.entries.filter(e => e.kind === 'did' && e.itemId === r.id).sort((a, b) => b.date.localeCompare(a.date)).map(e => (count ? e.n : e.mins)).filter(Boolean);
-  return [...new Set([...[...new Set(got)].slice(0, 3), ...(count ? [1, 5, 10, 20, 2, 3, 30, 50] : [10, 15, 30, 60, 20, 45, 90, 120])])].slice(0, 8).sort((a, b) => a - b);
+export function amountsFor(S, r, count = askOf(r) === 'count', max = 8) {
+  const got = S.entries.filter(e => e.kind === 'did' && e.itemId === r.id).sort((a, b) => b.date.localeCompare(a.date)).map(e => (count ? e.n : e.mins)).filter(Boolean);
+  return [...new Set([...[...new Set(got)].slice(0, 3), ...(!count ? [15, 30, 45, 60, 10, 20, 90, 120] : unitOf(r) === 'km' ? [3, 5, 10, 2, 1, 4, 8, 15] : [1, 5, 10, 20, 2, 3, 30, 50])])].slice(0, max).sort((a, b) => a - b);
 }
 // The tiles: the ones done most lately, until someone picks. Then `ql` is each one's place, and 0 or nothing keeps it off.
 export function quickTiles(S, date) {

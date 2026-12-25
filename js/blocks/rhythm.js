@@ -1,7 +1,7 @@
 import { S } from '../db.js';
 import { lookFor, areaColor, html, A, F, BLOCKS, PAGES, card, check, tile, plural, ib, icon, empty, addForm, commit, undoable, since, form, edit, item, add, ui, md, short, close, render as redraw } from '../ui.js';
 import { bars } from '../charts.js';
-import { today, didDates, nextDue, rhythmText, weekOf, perWeek, tally, weekStart, daysBetween, pct, uid, makeActivity, hm, timeOn, costId, amountText, askOf } from '../logic.js';
+import { today, didDates, nextDue, rhythmText, weekOf, perWeek, tally, weekStart, daysBetween, pct, uid, makeActivity, hm, timeOn, costId, amountText, counts, unitOf, round2, whatOf, setWhat, asksMore } from '../logic.js';
 import { todoList, actDay, newTodo, timeFields, readTime, costFields, readCost, askFields, readAsk } from './todo.js';
 
 const did = id => S.entries.filter(e => e.kind === 'did' && e.itemId === id);
@@ -12,15 +12,17 @@ function rhythmRow(r) {
   const t = tally(r, dates, weekStart(ui.sel));
   return html`<li class="row">${ui.sel > now ? html`<span class="ck" style="opacity:.35"></span>` : check(dates.includes(ui.sel), 'did', r.id, r.title)}<button class="t" data-a="editRhythm" data-x="${r.id}">${r.title}<small>${rhythmText(r)}${next}</small>${last ? html`<small>Last ${md(last.date)}${last.note ? `: ${last.note}` : ''}${amountText(r, last) ? ` (${amountText(r, last)})` : ''}</small>` : ''}</button><span class="mut sm num">${t.of ? `${t.n}/${t.of}` : t.n}</span>${last ? ib('pen', `Note for ${r.title}`, 'didNote', last.id) : ''}</li>`;
 }
-function toggle(id, d) {
+export function tick(id) {
+  const d = actDay(); ui.justDid = id;
   const old = did(id).filter(e => e.date === d);
   const name = item(id).title, on = d === today() ? '' : ` on ${md(d)}`;
   if (old.length) return undoable(`${name}${on}: removed`, () => { const gone = new Set(old.flatMap(e => [e.id, costId(e.id)])); S.entries = S.entries.filter(e => !gone.has(e.id)); }, since(d));
   const e = { id: uid(), kind: 'did', itemId: id, date: d, note: '', mins: 0 };
   undoable(`${name}${on}: done`, () => { S.entries.push(e); }, since(d), ['Add details', () => A.didNote(e.id)]);
 }
-A.did = id => { ui.justDid = id; toggle(id, actDay()); };
-A.didNote = id => { const e = S.entries.find(x => x.id === id); if (!e) return; const r = item(e.itemId), count = askOf(r) === 'count' || e.n; edit(`${r.title}, ${short(e.date)}`, [...(count ? [{ name: 'n', label: `How many ${r.unit || 'times'}`, type: 'number', min: 0, max: 1e6, value: e.n || '' }] : []), { name: 'note', label: 'What did you do?', type: 'area', value: e.note }, ...timeFields(e.mins), ...costFields(e)], v => { e.note = v.note; e.mins = readTime(v); if (count) { if (+v.n >= 1) e.n = Math.round(+v.n); else delete e.n; } readCost(e, v); commit(e.date); }); };
+// Ticking something with more to fill in opens its sheet, wherever the tick is.
+A.did = id => (asksMore(item(id)) && !did(id).some(e => e.date === actDay()) ? A.tile(id) : tick(id));
+A.didNote = id => { const e = S.entries.find(x => x.id === id); if (!e) return; const r = item(e.itemId), count = counts(r) || e.n; edit(`${r.title}, ${short(e.date)}`, [...(count ? [{ name: 'n', label: `How many ${unitOf(r)} (optional)`, type: 'number', min: 0, max: 1e6, step: '0.01', value: e.n || '' }] : []), { name: 'note', label: whatOf(r) || 'What did you do?', type: 'area', value: e.note }, ...timeFields(e.mins), ...costFields(e)], v => { e.note = v.note; e.mins = readTime(v); if (count) { if (round2(+v.n) > 0) e.n = round2(+v.n); else delete e.n; } readCost(e, v); commit(e.date); }); };
 const per = [['any', 'No target, just track it'], ['day', 'Every day'], ['week', 'times a week'], ['month', 'times a month'], ['days', 'days apart']];
 const rhythmFields = r => [{ name: 'title', label: 'Activity', value: r?.title, required: true }, { name: 'per', label: 'Target', type: 'select', value: !r ? 'any' : r.per === 'days' && r.n === 1 ? 'day' : r.per, options: per }, { name: 'n', label: 'How many', type: 'number', min: 1, max: 365, value: r?.n ?? 3, required: true }, ...askFields(r)];
 const read = v => (v.per === 'day' ? { title: v.title, per: 'days', n: 1 } : { title: v.title, per: v.per, n: v.per === 'any' ? 1 : Math.max(1, Math.min({ week: 7, month: 28, days: 365 }[v.per], Math.round(+v.n) || 1)) });
@@ -34,7 +36,12 @@ F.area = (v, id) => {
   return true;
 };
 A.daily = id => { close(); const x = item(id); undoable(`${x.title}: now tracked by day`, () => makeActivity(S, id, today()), since(x.done || today())); };
-A.editRhythm = (id, then) => { const r = item(id); edit('Edit activity', rhythmFields(r), v => { if (!v.title) return false; Object.assign(r, read(v)); readAsk(r, v); commit(); }, { then: typeof then === 'function' ? then : null, del: () => undoable('Activity deleted', () => { S.items = S.items.filter(i => i !== r); S.entries = S.entries.filter(e => e.itemId !== id); }) }); };
+A.editRhythm = (id, then) => { const r = item(id), had = { ask: r.ask, unit: r.unit, what: r.what }, ask = askFields(r), asked = whatOf(r); edit('Edit activity', [...rhythmFields(r), { name: 'what', label: 'Also ask (leave empty for nothing)', value: asked, hint: 'What did you cook?' }], v => {
+  if (!v.title) return false; Object.assign(r, read(v), had);
+  // What was not touched stays open, so a new name can still bring its own questions.
+  const other = v.ask !== ask[0].value || v.unit !== (ask[1].value || ''); if (other) readAsk(r, v); if (v.what !== asked || v.ask !== ask[0].value) setWhat(r, v.what);
+  for (const k of Object.keys(had)) if (r[k] === undefined) delete r[k];
+  commit(); }, { then: typeof then === 'function' ? then : null, del: () => undoable('Activity deleted', () => { S.items = S.items.filter(i => i !== r); S.entries = S.entries.filter(e => e.itemId !== id); }) }); };
 
 const inBlock = b => S.items.filter(x => x.kind === 'rhythm' && x.block === b.id);
 const logs = rs => { const ids = new Set(rs.map(r => r.id)); return S.entries.filter(e => e.kind === 'did' && ids.has(e.itemId)); };

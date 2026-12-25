@@ -39,3 +39,21 @@ test('two devices: tiles and amounts from both are kept', () => {
   L.setTiles(a, ['run', 'gym']); L.setAsk(b.items.find(x => x.id === 'reading'), 'count', 'pages'); b.entries.push({ id: 'x1', kind: 'did', itemId: 'reading', date: now, note: '', mins: 0, n: 20 }); a.entries.push({ id: 'x2', kind: 'did', itemId: 'reading', date: now, note: '', mins: 0 });
   for (const S of [join(base, a, b, now), join(base, b, a, now)]) { eq(names(S), ['Run', 'Gym']); eq(R(S, 'Reading').unit, 'pages'); eq(did(S, 'Reading').map(e => e.n), [20]); }
 });
+test('an activity can ask what as well as how much', () => {
+  const S = make('Cooking', 'Gym', 'Laundry', 'Morning run', 'Meditate', 'PS5', 'Shower', 'Email zero'), W = (s, t) => L.whatOf(R(s, t));
+  eq(S.items.map(L.whatOf), ['What did you cook?', 'What did you train?', '', '', '', 'What did you play?', '', '']);
+  const c = R(S, 'Cooking'); L.setAsk(c, 'none'); eq(L.whatOf(c), ''); L.setWhat(c, 'What did you cook?'); eq(W(tidy(S), 'Cooking'), 'What did you cook?'); L.setAsk(c, 'mins'); L.setWhat(c, ''); eq(W(tidy(S), 'Cooking'), ''); L.setWhat(c, 'What did you cook?'); eq(c.what, undefined);
+  L.logDid(S, c, past, 'Pasta', 45); L.logDid(S, c, now, 'Rice', 30); eq(L.lately(S, c), ['Rice', 'Pasta']);
+  let a = make('Cooking', 'Laundry'); for (const t of ['- [x] Life - Cooking - pasta - 45 min', '- [ ] Activity - Laundry - Also ask: Which load?', '- [ ] Activity - Cooking - Also ask: no', '- [ ] Activity - Chores > Ironing - Ask: shirts - Also ask: Whose? - Quick log: yes']) { a = log(a, t); eq(log(a, t), a, `twice: ${t}`); }
+  eq(did(a, 'Cooking').map(e => [e.note, e.mins]), [['pasta', 45]]); eq([W(a, 'Laundry'), W(a, 'Cooking'), W(a, 'Ironing')], ['Which load?', '', 'Whose?']); eq(did(a, 'Laundry'), []);
+  const text = instructions(a, now); for (const w of ['Also ask: What did you cook?', 'Laundry (asks: Which load?)', 'Ironing (counts shirts) (asks: Whose?)']) assert.ok(text.includes(w), w);
+});
+test('a run takes km and time, each of them optional', () => {
+  const S = make('Morning run', 'Gym'), r = R(S, 'Morning run'); eq([L.askOf(r), L.unitOf(r), r.ask], ['both', 'km', undefined]); eq([L.asksMore(r), L.amountsFor(S, r, true, 4), L.amountsFor(S, r, false, 4)], [true, [2, 3, 5, 10], [15, 30, 45, 60]]);
+  L.logDid(S, r, now, '', 30, true, 5.1); L.logDid(S, r, now, '', 0, true, 0.2); eq(did(tidy(S), 'Morning run').map(e => [e.n, e.mins]), [[5.3, 30]]); eq(L.amountText(r, did(S, 'Morning run')[0]), '30 min, 5.3 km');
+  L.setAsk(r, 'mins'); eq([R(tidy(S), 'Morning run').ask, L.counts(r)], ['mins', false]); L.setAsk(r, 'both', 'km'); eq([r.ask, r.unit], [undefined, undefined]); L.setAsk(r, 'both', 'miles'); eq(L.unitOf(R(tidy(S), 'Morning run')), 'miles');
+  let a = make('Morning run', 'Gym'); for (const l of ['- [x] Life - Morning run - 5.2 km - 30 min', '- [ ] Activity - Gym - Ask: sets and minutes', '- [x] Life - Gym - 12 sets']) { a = log(a, l); eq(log(a, l), a, `twice: ${l}`); }
+  eq(did(a, 'Morning run').map(e => [e.n, e.mins, e.note]), [[5.2, 30, '']]); eq([L.askOf(R(a, 'Gym')), L.unitOf(R(a, 'Gym')), did(a, 'Gym')[0].n], ['both', 'sets', 12]);
+  eq(did(log(a, '- [x] Life - Morning run - +2 kms'), 'Morning run')[0].n, 7.2); eq(did(log(make('Morning run'), '- [x] Life - Morning run'), 'Morning run').map(e => [e.mins, e.n]), [[0, undefined]]);
+  assert.ok(instructions(a, now).includes('Morning run (counts km)'));
+});

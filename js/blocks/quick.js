@@ -2,9 +2,9 @@
 import { S } from '../db.js';
 import { html, A, F, $, BLOCKS, icon, ib, lookFor, areaColor, col, show, close, fields, values, item, add, commit, undoable, since, ui, md } from '../ui.js';
 import { pebble } from '../climb.js';
-import { today, weekOf, didDates, hm, sameName, logDid, askOf, amountText, amountsFor, quickTiles, setTiles, showTile, hideTile } from '../logic.js';
+import { today, weekOf, didDates, hm, sameName, logDid, askOf, counts, times, unitOf, round2, asksMore, amountText, amountsFor, whatOf, lately, quickTiles, setTiles, showTile, hideTile } from '../logic.js';
 import { actDay, askFields, readAsk, timeFields, readTime, costFields } from './todo.js';
-import { areas } from './rhythm.js';
+import { areas, tick } from './rhythm.js';
 import { didOther } from './day.js';
 
 const all = () => S.items.filter(x => x.kind === 'rhythm'), tiles = () => quickTiles(S, actDay()), off = () => { const on = new Set(tiles()); return all().filter(r => !on.has(r)); };
@@ -15,29 +15,38 @@ BLOCKS.didrow = { name: 'Quick log', desc: 'One tap for what you did', render: b
   if (ui.sel > today() || !areas().length) return '';
   const week = weekOf(ui.sel), l = tiles(), act = r => {
     const e = onDay(r.id, ui.sel), n = didDates(S, r.id).filter(d => week.includes(d)).length, name = areaName(r);
-    return html`<button class="act" data-push data-a="tile" data-x="${r.id}" aria-pressed="${!!e}" style="${col(areaColor(r.block))}"><span class="ico">${icon(e ? 'check' : lookFor(r.title, name))}</span>${pebble(ui.justDid === r.id && !!e)}<b>${r.title}</b><small>${(e && amountText(r, e)) || (n ? `${n}× this week` : name)}</small></button>`;
+    return html`<button class="act" data-push data-a="tile" data-x="${r.id}" aria-pressed="${!!e}" style="${col(areaColor(r.block))}"><span class="ico">${icon(e ? 'check' : lookFor(r.title, name))}</span>${pebble(ui.justDid === r.id && !!e)}<b>${r.title}</b><small>${(e && [amountText(r, e), e.note].filter(Boolean).join(' · ')) || (n ? `${n}× this week` : name)}</small></button>`;
   }, out = l.map(act); ui.justDid = '';
   return html`<section class="log" data-b="${b.id}"><div class="ch"><h2>${ui.sel === today() ? b.title : 'Did something else?'}</h2><div class="acts"><button class="btn" data-a="tileNew">${icon('plus')}Add</button>${all().length ? html`<button class="btn" data-a="tileEdit">Edit</button>` : ''}</div></div>
     ${l.length ? html`<div class="actg">${out}</div>` : html`<div class="actg"><button class="act add1" data-a="tileNew">${icon('plus')}<small>Something you do often</small></button></div>`}</section>`;
 } };
 
-/* a tap */
+/* a tap: every field can be left empty, and Done is enough */
+const said = (r, e) => [amountText(r, e), e.note].filter(Boolean).join(', '), box = n => $(`#dlg [name=${n}]`);
 A.tile = id => {
-  const r = item(id); if (!r) return; if (askOf(r) === 'none') return A.did(id);
-  const d = actDay(), e = onDay(id, d), had = e && amountText(r, e), count = askOf(r) === 'count';
-  show(`${r.title}${d === today() ? '' : `, ${md(d)}`}`, html`<p class="mut sm">${had ? `${had} so far. Did more?` : count ? `How many ${r.unit}?` : 'How long?'}</p>
-    <div class="amts">${amountsFor(S, r).map(n => html`<button class="btn" data-a="tileAmt" data-x="${id}|${n}">${had ? '+' : ''}${count ? n : hm(n)}</button>`)}</div>
-    <form class="add" data-f="tileAmt" data-x="${id}"><input class="fi" name="n" type="number" inputmode="numeric" min="1" max="${count ? 100000 : 1440}" step="1" placeholder="${count ? 'Another number' : 'Other minutes'}" aria-label="${count ? `Number of ${r.unit}` : 'Minutes'}" autocomplete="off" required><button class="btn">Log</button></form>
-    <div class="fa">${e ? html`<button class="btn d" data-a="tileTick" data-x="${id}">Not done</button><button class="btn" data-a="didNote" data-x="${e.id}">Edit details</button>` : html`<button class="btn" data-a="tileTick" data-x="${id}">${icon('check')}Just tick it</button>`}</div>`);
+  const r = item(id); if (!r) return; const what = whatOf(r); if (askOf(r) === 'none' && !what) return tick(id);
+  const d = actDay(), e = onDay(id, d), had = e && said(r, e), many = asksMore(r), old = what ? lately(S, r) : [];
+  // One question: a tap on an amount logs it. More than one: it fills the box, and Done logs them together.
+  const amount = (name, label, count) => html`<div class="qf"><label for="q-${name}">${label}</label><div class="amts">${amountsFor(S, r, count, many ? 4 : 8).map(n => html`<button type="button" class="btn" data-a="${many ? 'tilePick' : 'tileAmt'}" data-x="${many ? name : id}|${n}" ${many ? html`aria-pressed="false"` : ''}>${had ? '+' : ''}${count ? n : hm(n)}</button>`)}</div>
+    <input class="fi" id="q-${name}" name="${name}" type="number" inputmode="${count ? 'decimal' : 'numeric'}" min="0" max="${count ? 100000 : 1440}" step="${count ? '0.01' : '1'}" placeholder="${count ? `Other ${unitOf(r)}` : 'Other minutes'}" autocomplete="off"></div>`;
+  show(`${r.title}${d === today() ? '' : `, ${md(d)}`}`, html`${had ? html`<p class="mut sm">${had} so far. Did more?</p>` : ''}<form data-f="tileLog" data-x="${id}">
+    ${what ? html`<div class="qf"><label for="q-note">${what}</label><input class="fi" id="q-note" name="note" maxlength="300" autocomplete="off" enterkeyhint="done">${old.length ? html`<div class="amts wrap">${old.map(t => html`<button type="button" class="btn" data-a="tileSay" data-x="${t}">${t}</button>`)}</div>` : ''}</div>` : ''}
+    ${counts(r) ? amount('n', `How many ${unitOf(r)}?`, true) : ''}${times(r) ? amount('mins', 'How long?', false) : ''}
+    <div class="fa stick">${e ? html`<button type="button" class="btn d" data-a="tileTick" data-x="${id}">Not done</button><button type="button" class="btn" data-a="didNote" data-x="${e.id}">Edit details</button>` : ''}<button class="btn p">${icon('check')}Done</button></div></form>`);
+  // Return on the keyboard only puts it away, so nothing is logged before the amount.
+  for (const i of document.querySelectorAll('#dlg .qf input')) { i.onkeydown = k => { if (k.key === 'Enter' && many) { k.preventDefault(); i.blur(); } }; i.oninput = marks; }
 };
-function log(id, n) {
-  const r = item(id), d = actDay(), count = askOf(r) === 'count'; n = Math.min(count ? 1e5 : 1440, Math.round(+n)); if (!(n > 0)) return;
-  close(); ui.justDid = id;
-  undoable(`${r.title}: ${amountText(r, count ? { n } : { mins: n })}${d === today() ? '' : ` on ${md(d)}`}`, () => { logDid(S, item(id), d, '', count ? 0 : n, true, count ? n : 0); }, since(d), ['Add details', () => A.didNote(onDay(id, d)?.id)]);
+const marks = () => { for (const b of document.querySelectorAll('#dlg [data-a=tilePick]')) { const [k, n] = b.dataset.x.split('|'); b.setAttribute('aria-pressed', !!box(k).value && +box(k).value === +n); } };
+A.tilePick = x => { const [k, n] = x.split('|'), i = box(k); i.value = +i.value === +n ? '' : n; marks(); };
+A.tileSay = t => { const i = box('note'), v = i.value.trim(); i.value = v && !v.includes(t) ? `${v}, ${t}` : t; };
+function log(id, v) {
+  const r = item(id), d = actDay(), e = onDay(id, d), note = v.note || '', n = round2(Math.min(1e5, Math.max(0, +v.n || 0))), mins = Math.min(1440, Math.max(0, Math.round(+v.mins || 0)));
+  close(); if (!n && !mins && !note) return e ? undefined : tick(id);
+  ui.justDid = id; undoable(`${r.title}: ${said(r, { n, mins, note })}${d === today() ? '' : ` on ${md(d)}`}`, () => { logDid(S, item(id), d, note, mins, true, n); }, since(d), ['Add details', () => A.didNote(onDay(id, d)?.id)]);
 }
-A.tileAmt = x => log(...x.split('|'));
-F.tileAmt = (v, id) => { log(id, v.n); };
-A.tileTick = id => { close(); A.did(id); };
+A.tileAmt = x => { const [id, n] = x.split('|'); log(id, { [counts(item(id)) ? 'n' : 'mins']: n }); };
+F.tileLog = (v, id) => { log(id, v); };
+A.tileTick = id => { close(); tick(id); };
 
 /* + Add: a tile that stays, or something done just this once */
 function sheet(v = {}) {
@@ -60,7 +69,7 @@ F.tileNew = v => {
 };
 
 /* Edit: every activity, on Quick log or off it */
-const says = r => ({ mins: 'minutes', count: r.unit, none: 'just a tick' }[askOf(r)]);
+const says = r => [whatOf(r) && 'what', counts(r) && unitOf(r), times(r) && 'minutes'].filter(Boolean).join(', ') || 'just a tick';
 A.tileEdit = () => {
   const on = tiles(), rest = off(), y = $('#dlg').open ? $('#dlg').scrollTop : 0;
   const row = (r, i) => html`<li class="row" style="${col(areaColor(r.block))}"><i class="dot"></i><button class="t" data-a="tileSet" data-x="${r.id}"><span class="tx">${r.title}</span><small>${areaName(r)} · ${says(r)}</small></button>${i < 0 ? ib('plus', `Show ${r.title}`, 'tileOn', r.id) : html`${ib('up', `Move ${r.title} up`, 'tileUp', r.id, !i)}${ib('x', `Take ${r.title} off`, 'tileOff', r.id)}`}</li>`;

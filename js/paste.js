@@ -1,5 +1,5 @@
 // Reads checklist lines such as "- [x] Work - Fix login - Time: Dec 22, 2026 at 11:00 AM". Plain rules: no AI, no network.
-import { uid, isDate, isTime, addDays, daysBetween, isTask, openTasks, projectOf, cents, catsOf, catName, knownCat, PRI, sameName, logDid, spanOf, hm, dayOf, planFor, setCost, logCost, moveCost, listOf, wantsIn, tripFor, addWants, planTrip, finishTrip, takeWant, setAsk, askOf, countOf, amountText, quickTiles, showTile, hideTile } from './logic.js';
+import { uid, isDate, isTime, addDays, daysBetween, isTask, openTasks, projectOf, cents, catsOf, catName, knownCat, PRI, sameName, logDid, spanOf, hm, dayOf, planFor, setCost, logCost, moveCost, listOf, wantsIn, tripFor, addWants, planTrip, finishTrip, takeWant, setAsk, askOf, counts, times, unitOf, setWhat, whatOf, countOf, amountText, quickTiles, showTile, hideTile } from './logic.js';
 
 export class Problem extends Error { constructor(m, where) { super(m); this.where = where; } }
 export const fail = (m, where) => { throw new Problem(m, where); };
@@ -143,16 +143,20 @@ export function readLine(S, line, now, head, prune) {
     return [`${where(t)} > ${t.title}${made}: step ${s.title}${box ? `, done ${short(past, now)}`  : given || plan ? dueMsg(t, now) : ''}`, box ? past : undefined];
   };
   const activity = (r, notes) => {
-    // "Ask: pages" and "Quick log: yes" set up its tile. On an open line with nothing else, that is all the line does.
-    const old = JSON.stringify([askOf(r), r.unit, quickTiles(S, now).includes(r)]); let set = false;
+    // "Ask: pages", "Also ask: What did you cook?" and "Quick log: yes" set up its tile. On an open line with nothing else, that is all the line does.
+    const old = JSON.stringify([askOf(r), unitOf(r), whatOf(r), quickTiles(S, now).includes(r)]); let set = false;
     notes = notes.filter(p => {
-      const k = /^(ask|quick log)\s*:\s*(.+)$/i.exec(p); if (!k) return true; const v = k[2].trim(); set = true;
-      if (/^a/i.test(k[1])) setAsk(r, /^(min|minutes|time|how long)$/i.test(v) ? 'mins' : /^(nothing|none|tick|just tick)$/i.test(v) ? 'none' : 'count', v);
+      const k = /^(ask|also ask|quick log)\s*:\s*(.+)$/i.exec(p); if (!k) return true; const v = k[2].trim(); set = true;
+      if (/^al/i.test(k[1])) setWhat(r, /^(no|none|nothing|off)$/i.test(v) ? '' : v);
+      else if (/^a/i.test(k[1])) { // "minutes", "pages", "km and minutes" or "nothing"
+        const l = v.split(/\s*(?:,|\+|&|\band\b)\s*/i).filter(Boolean), t = l.filter(w => /^(min|mins|minutes|time|how long)$/i.test(w)), u = l.filter(w => !t.includes(w)).join(' ');
+        if (/^(nothing|none|tick|just tick)$/i.test(v)) setAsk(r, 'none'); else setAsk(r, !u ? 'mins' : t.length ? 'both' : 'count', u);
+      }
       else if (/^(yes|on|show|keep)$/i.test(v)) showTile(S, r.id, now); else if (/^(no|off|hide)$/i.test(v)) hideTile(S, r.id, now); else fail(`Quick log is yes or no, not "${v}"`);
       return false;
     });
     if (set && box !== true && !plan && !given && !span && !price && !notes.length && !memo) {
-      const on = quickTiles(S, now).includes(r); return [`${JSON.stringify([askOf(r), r.unit, on]) === old ? 'Already set: ' : ''}${r.title}, ${{ mins: 'asks for minutes', count: `asks for ${r.unit}`, none: 'just a tick' }[askOf(r)]}, ${on ? 'on' : 'not on'} Quick log`];
+      const on = quickTiles(S, now).includes(r); return [`${JSON.stringify([askOf(r), unitOf(r), whatOf(r), on]) === old ? 'Already set: ' : ''}${r.title}, ${[counts(r) && unitOf(r), times(r) && 'minutes'].filter(Boolean).map((w, i) => (i ? w : `asks for ${w}`)).join(' and ') || 'no amount'}${whatOf(r) ? `, and "${whatOf(r)}"` : ''}, ${on ? 'on' : 'not on'} Quick log`];
     }
     const day = plan || (box !== false && !when && dead ? dead.date : start), past = day > now ? now : day;
     const planned = notes.join(', '); let num = null; notes = notes.filter(p => { const c = !num && countOf(p, r); if (c) num = c; return !c; });
