@@ -3,6 +3,7 @@ import { S } from '../db.js';
 import { html, A, F, $, show, close, undoable, change, icon, ib, item, col, md, plural, areaColor, ui, short } from '../ui.js';
 import { today, isTask, projectOf, dayOf, listOf, sameName, rhythmText, todayList, choices, choose, forToday, notToday, putOff, workToday, workLater, nextMonday, toList, nextUp } from '../logic.js';
 import { newTodo, whenText, adminOf } from './todo.js';
+import { makeList } from './lists.js';
 
 export const hhmm = () => new Date().toTimeString().slice(0, 5);
 const past = (...l) => l.filter(d => d && d <= today()), block = id => S.tabs.flatMap(t => t.blocks).find(b => b.id === id)?.title;
@@ -24,7 +25,7 @@ A.pickAll = k => { ui.pickAll = k; stay(again); };
 A.nowPick = () => { ui.pickAll = ''; nowSheet(); };
 function nowSheet() {
   again = nowSheet; const x = nextUp(S, today(), hhmm())[0], l = todayList(S, today(), hhmm()).filter(k => k.id !== x?.id), todo = x?.item.kind === 'todo';
-  show('What now?', html`${x ? html`<p class="mut sm">Now: ${x.item.title}</p><div class="amts wrap"><button class="btn" data-a="nowNot" data-x="${x.id}">Not today</button>${todo ? html`<button class="btn" data-a="plan" data-x="${x.id}">Another day</button>${S.lists.length && !x.item.list ? html`<button class="btn" data-a="nowList" data-x="${x.id}">Move to a list</button>` : ''}` : ''}</div>` : ''}
+  show('What now?', html`${x ? html`<p class="mut sm">Now: ${x.item.title}</p><div class="amts wrap"><button class="btn" data-a="nowNot" data-x="${x.id}">Not today</button>${todo ? html`<button class="btn" data-a="plan" data-x="${x.id}">Another day</button>${!x.item.list ? html`<button class="btn" data-a="nowList" data-x="${x.id}">Move to a list</button>` : ''}` : ''}</div>` : ''}
     ${l.length ? html`<h3>Today</h3>${l.map(k => html`<button class="opt choice" style="${col(hue(k))}" data-a="nowDo" data-x="${k.id}"><i class="dot"></i><span>${k.title}<small>${about(k)}</small></span></button>`)}` : ''}${groups('nowDo')}
     <div class="fa stick"><button class="btn" data-a="planDay">Plan today</button><button class="btn p" data-a="close">Close</button></div>`);
 }
@@ -32,7 +33,8 @@ const name = id => (item(id) || listOf(S, id))?.title;
 A.nowDo = id => { const t = name(id); close(); ui.swap = true; undoable(`Right now: ${t}`, () => { choose(S, id, today(), hhmm()); }, past(today(), item(id) && dayOf(item(id)))); };
 // Off the card for today. What has a deadline stays in Up next.
 A.nowNot = id => { const x = item(id), t = x?.title || nextUp(S, today(), hhmm()).find(k => k.id === id)?.item.title; close(); ui.swap = true; undoable(`${t}: not today`, () => { if (S.focus === id) S.focus = ''; if (!x || !['todo', 'rhythm'].includes(x.kind) || !notToday(S, id, today())) putOff(S, today(), id); else if (item(id)) putOff(S, today(), id); }, [today()]); };
-A.nowList = id => { const x = item(id); show('Move to a list', html`<p class="mut sm">${x.title}</p>${S.lists.map(l => html`<button class="opt" data-a="nowTo" data-x="${id}|${l.id}">${l.title}</button>`)}<div class="fa"><button class="btn" data-a="nowPick">Back</button></div>`); };
+A.nowList = id => { const x = item(id); show('Move to a list', html`<p class="mut sm">${x.title}</p>${S.lists.map(l => html`<button class="opt" data-a="nowTo" data-x="${id}|${l.id}">${l.title}</button>`)}<button class="btn" style="margin-top:12px" data-a="nowNew" data-x="${id}">${icon('plus')}New list</button><div class="fa"><button class="btn" data-a="nowPick">Back</button></div>`); };
+A.nowNew = id => { const x = item(id); makeList({ title: x.title, put: l => toList(S, item(id), l), dates: past(today(), dayOf(x)) }); };
 A.nowTo = v => { const [id, to] = v.split('|'), x = item(id), l = listOf(S, to); close(); undoable(`${x.title}: on ${l.title}`, () => { toList(S, item(id), listOf(S, to)); }, past(today(), dayOf(x))); };
 
 /* plan today: what is on it, and what could be */

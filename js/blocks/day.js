@@ -7,6 +7,7 @@ import { theme } from '../looks.js';
 import { today, addDays, weekOf, weekStart, monthOf, addMonths, monthDays, pct, dayGroups, scoreOf, tabItems, scheduleFor, eventsOn, onDay, doneOn, tally, markers, didDates, rhythmText, pomosOn, isTask, openTasks, projectOf, progress, workOn, workText, todoOn, byTodo, hm, timeOn, dayOf, carried, doneIn, spanRange, spanMove, daysBetween, uid, activityFor, logDid, setCost, logCost, cents, listOf, addWants, todayList } from '../logic.js';
 import { newTodo, timeFields, readTime, costFields, readCost, costText, actDay } from './todo.js';
 import { showing } from './now.js';
+import { makeList } from './lists.js';
 import { hhmm } from './plan.js';
 import { eventRow, newEvent, newEventItem } from './general.js';
 
@@ -137,12 +138,13 @@ function sheet(v = {}) {
   const more = did ? [...(t === 'todo' ? timeFields(readTime(v)) : []), ...cost, date, home, note] : can ? [none, date, home, ...cost, pri, note] : { event: [date, at, ...cost, { name: 'cat', label: 'Category', type: 'select', value: v.cat || 'personal', options: [['personal', 'Personal'], ['work', 'Work']] }, note], block: [date, at], note: [], want: [{ name: 'wlist', label: 'List', type: 'select', value: v.wlist || ui.listAt || S.lists[0]?.id, options: S.lists.map(k => [k.id, k.title]) }, note] }[t];
   const was = $('#dlg').open;
   show(did ? 'What did you do?' : t === 'want' ? 'Add to a list' : `Add to ${ui.sel === today() ? 'today' : fmt(ui.sel, { weekday: 'short', month: 'short', day: 'numeric' })}`, html`<form data-f="quick"><div class="add" style="margin:0 0 12px"><input class="fi" name="title" maxlength="300" value="${v.title ?? ''}" placeholder="${{ task: did ? 'Work, like Fixed the login' : 'Work task', todo: did ? 'Haircut, groceries, laundry…' : 'Life to-do', event: 'Event', block: 'Time block', note: 'Write it down', want: 'Milk, eggs, running shoes…' }[t]}" aria-label="Title" autocomplete="off" enterkeyhint="done" required autofocus><button class="btn p">Add</button></div>
-    <div class="seg" role="group" aria-label="Type">${(did ? [['task', 'Work'], ['todo', 'Life']] : TYPES).filter(([k]) => (k !== 'todo' || l.length) && (k !== 'want' || S.lists.length)).map(([k, n]) => html`<button type="button" data-a="quickType" data-x="${k}" aria-pressed="${k === t}">${n}</button>`)}</div>${can ? html`<div class="seg two" role="group" aria-label="Is it done?">${[['', 'To do'], ['1', 'Did it']].map(([k, n]) => html`<button type="button" data-a="quickDid" data-x="${k}" aria-pressed="${!!k === did}">${k ? icon('check') : ''}${n}</button>`)}</div>` : ''}${fields(more)}</form>`);
+    <div class="seg" role="group" aria-label="Type">${(did ? [['task', 'Work'], ['todo', 'Life']] : TYPES).filter(([k]) => (k !== 'todo' || l.length)).map(([k, n]) => html`<button type="button" data-a="quickType" data-x="${k}" aria-pressed="${k === t}">${n}</button>`)}</div>${can ? html`<div class="seg two" role="group" aria-label="Is it done?">${[['', 'To do'], ['1', 'Did it']].map(([k, n]) => html`<button type="button" data-a="quickDid" data-x="${k}" aria-pressed="${!!k === did}">${k ? icon('check') : ''}${n}</button>`)}</div>` : ''}${t === 'want' ? html`${S.lists.length ? fields(more) : ''}<button type="button" class="btn" style="margin-top:12px" data-a="quickList">${icon('plus')}New list</button>` : fields(more)}</form>`);
   if (was) $('#dlg [name=title]').focus();
 }
 // Something already done is a Life thing, like a haircut, unless this is the Work tab or a type was picked.
 const asDid = () => { ui.did = true; if (ui.tab !== 'work' && !ui.picked && lists().length) ui.type = 'todo'; };
 A.quick = t => { ui.did = ui.picked = false; if (t === 'did' || (!t && ui.sel < today())) asDid(); if (t === 'did' || (!t && ui.tab === 'life' && ui.type === 'task')) ui.type = 'todo'; if (TYPES.some(([k]) => k === t)) ui.type = t; else if (!t && ui.pages.at(-1)?.k === 'lists' && S.lists.length) ui.type = 'want'; else if (ui.type === 'want') ui.type = ui.tab === 'life' ? 'todo' : 'task'; if (ui.type === 'todo' && !lists().length) ui.type = 'task'; sheet(); };
+A.quickList = () => { const v = values($('#dlg form')); makeList(v.title ? { title: v.title, note: v.note } : undefined); };
 A.quickDid = k => { const v = values($('#dlg form')); if (k) asDid(); else ui.did = false; sheet(v); };
 A.quickType = t => { const v = values($('#dlg form')); ui.type = t; ui.picked = true; sheet(v); };
 // Something already done: it is ticked on its day and its price goes to Money, in one go.
@@ -157,7 +159,7 @@ export function didOther(v, work = ui.type === 'task') {
 F.quick = v => {
   if (!v.title) return;
   if (ui.type === 'note') { close(); return undoable('Note saved', () => { add({ kind: 'note', block: '', text: v.title, date: today() }); }); }
-  if (ui.type === 'want') { const l = listOf(S, v.wlist); if (!l) return; ui.listAt = l.id; close(); return undoable(`${v.title}: on ${l.title}`, () => { addWants(S, l, v.title, v.note ? { note: v.note } : {}); }); }
+  if (ui.type === 'want') { const l = listOf(S, v.wlist); if (!l) return A.quickList(); ui.listAt = l.id; close(); return undoable(`${v.title}: on ${l.title}`, () => { addWants(S, l, v.title, v.note ? { note: v.note } : {}); }); }
   if (ui.did && ['task', 'todo'].includes(ui.type)) return didOther({ ...v, spent: readTime(v) });
   const t = ui.type, free = !!v.none && ['task', 'todo'].includes(t), d = free ? '' : v.date || ui.sel; close();
   undoable(`${v.title}: added${free ? ' to Anytime tasks' : d === ui.sel ? '' : ` to ${md(d)}`}`, () => {

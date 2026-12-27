@@ -118,7 +118,7 @@ export const C = {
 A.addBlock = id => {
   const t = tabOf(id), have = new Set(t.blocks.map(b => b.type)), missing = SPECIAL.filter(k => !have.has(k));
   const list = types => types.map(k => html`<button class="opt" data-a="pickBlock" data-x="${id}|${k}">${BLOCKS[k].name}<small>${BLOCKS[k].desc}</small></button>`);
-  show(`Add to ${t.name}`, html`${list(GENERAL)}${missing.length ? html`<h3 style="margin-top:18px">Planner blocks</h3>${list(missing)}` : ''}`);
+  show(`Add to ${t.name}`, html`<button class="opt" data-a="newList">List<small>Things to buy or do, like groceries. It is kept in Lists</small></button>${list(GENERAL)}${missing.length ? html`<h3 style="margin-top:18px">Planner blocks</h3>${list(missing)}` : ''}`);
 };
 A.pickBlock = x => {
   const [id, type] = x.split('|'), t = tabOf(id), can = CAN_TODAY.includes(type);

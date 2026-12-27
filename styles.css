@@ -355,3 +355,4 @@ form:not(:has([name=ask] option:is([value=count],[value=both]):checked)) label:h
 [data-theme=shade] .pause .say{font:600 22px/28px Klee,var(--serif)}[data-theme=shade] .pause em{background:linear-gradient(transparent 70%,rgba(229,176,72,.55) 70% 94%,transparent 94%)}[data-theme=shade] .pause .art{right:8px;bottom:10px;width:108px;height:72px}
 @media(max-width:350px){.pause>button{padding-right:92px;padding-left:16px}.pause .art{width:92px;height:62px}.pause .say{font-size:21px}[data-theme=hero] .pause .art{width:72px;height:72px}}
 .ch .acts{align-items:center}.nowb .btn{white-space:nowrap}@media(max-width:350px){.nowb{gap:6px}.nowb .btn:not(.p){padding-inline:10px}}
+.chip.new{border-style:dashed}.chip.new svg{width:16px;height:16px}

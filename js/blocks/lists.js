@@ -1,7 +1,7 @@
 // Lists: things to buy, or to do one day. A tile near the end of Life and one page. Nothing here is due, scored or on Today until it gets a day.
 import { S } from '../db.js';
 import { html, A, F, BLOCKS, PAGES, tile, card, check, ib, icon, empty, addForm, commit, undoable, form, edit, item, ui, col, cash, plural, short, toast, render } from '../ui.js';
-import { today, uid, listOf, wantsIn, tripFor, tripTakes, addWants, planTrip, finishTrip, takeWant, setCost, dayOf } from '../logic.js';
+import { today, uid, listOf, wantsIn, tripFor, tripTakes, addWants, planTrip, finishTrip, takeWant, setCost, dayOf, sameName } from '../logic.js';
 import { costFields, costText, actDay } from './todo.js';
 
 const HUE = ['sage', 'peach', 'plum', 'slate', 'rose', 'amber'], hue = l => HUE[S.lists.indexOf(l) % HUE.length];
@@ -15,10 +15,9 @@ const wantRow = l => x => html`<li class="row ${x.got ? 'done' : ''}" style="${c
 PAGES.lists = id => {
   const l = shown(id); if (l) ui.listAt = l.id;
   const w = l ? wantsIn(S, l.id) : [], t = l && tripFor(S, l.id), n = w.filter(x => x.got).length;
-  return { title: 'Lists', color: l ? hue(l) : 'sand', body: html`<div class="chips lst" role="group" aria-label="Lists">${S.lists.map(k => { const c = wantsIn(S, k.id).length; return html`<button class="chip" data-a="listAt" data-x="${k.id}" aria-pressed="${k === l}">${k.title}${c ? html`<span class="mut num">${c}</span>` : ''}</button>`; })}</div>
+  return { title: 'Lists', color: l ? hue(l) : 'sand', body: html`<div class="chips lst" role="group" aria-label="Lists">${S.lists.map(k => { const c = wantsIn(S, k.id).length; return html`<button class="chip" data-a="listAt" data-x="${k.id}" aria-pressed="${k === l}">${k.title}${c ? html`<span class="mut num">${c}</span>` : ''}</button>`; })}<button class="chip new" data-a="newList">${icon('plus')}New list</button></div>
     ${l ? card(l, html`${l.trip ? html`<div class="add trip"><button class="btn" data-a="tripDay" data-x="${l.id}">${icon('cal')}${t ? day(dayOf(t)) : 'Pick a day'}</button><button class="btn p" data-a="tripDone" data-x="${l.id}" ${w.length || t ? '' : html`disabled`}>${icon('check')}${n && n < w.length ? `Done with ${n}` : 'Done'}</button></div>` : ''}${addForm('want', l.id, l.trip ? 'Milk, eggs, bread' : /want|idea|some/i.test(l.title) ? 'Something to do one day' : 'Something to buy one day')}
-      ${w.length ? html`<ul>${w.map(wantRow(l))}</ul>` : empty(l.trip ? 'Empty. Add things as you think of them.' : 'Nothing here yet.')}`, ib('edit', `Edit ${l.title}`, 'editList', l.id)) : html`<section class="card">${empty('No lists yet.')}</section>`}
-    <div class="acts"><button class="btn" data-a="newList">${icon('plus')}New list</button></div>` };
+      ${w.length ? html`<ul>${w.map(wantRow(l))}</ul>` : empty(l.trip ? 'Empty. Add things as you think of them.' : 'Nothing here yet.')}`, ib('edit', `Edit ${l.title}`, 'editList', l.id)) : html`<section class="card">${empty('No lists yet. Tap New list to make one.')}</section>`}` };
 };
 A.listAt = id => { const p = ui.pages.at(-1); if (p?.k === 'lists') p.id = id; ui.listAt = id; render(); };
 F.want = (v, id) => { const l = listOf(S, id); if (!v.title || !l) return; const { had, added } = addWants(S, l, v.title); commit(); if (had.length && !added.length) toast(`${had.map(x => x.title).join(', ')}: already on the list`); return true; };
@@ -40,6 +39,12 @@ A.tripDone = id => {
 
 /* the lists themselves */
 const listFields = l => [{ name: 'title', label: 'Name', value: l?.title, required: true, focus: !l }, { name: 'trip', label: 'How it gets done', type: 'select', value: l?.trip ? '1' : '', options: [['', 'One thing at a time, like shopping'], ['1', 'All in one go, like groceries']] }];
-A.newList = () => form('New list', listFields(), v => { if (!v.title) return false; const l = { id: uid(), title: v.title.slice(0, 40), trip: !!v.trip }; undoable(`${l.title}: list added`, () => { S.lists.push(l); }); A.listAt(l.id); });
+// From the Lists page, the + window and Add a block. It opens the new list. `first` is what was already typed for it, or a to-do that moves there.
+export const makeList = first => form('New list', listFields(), v => {
+  if (!v.title) return false; const title = v.title.slice(0, 40), had = S.lists.find(l => sameName(l.title, title)), l = had || { id: uid(), title, trip: !!v.trip };
+  if (!had || first) undoable(had ? `${first.title}: on ${l.title}` : `${l.title}: list added`, () => { if (!had) S.lists.push(l); if (first) (first.put || (k => addWants(S, k, first.title, first.note ? { note: first.note } : {})))(listOf(S, l.id)); }, first?.dates); else toast(`You already have ${l.title}`);
+  if (ui.pages.at(-1)?.k === 'lists') A.listAt(l.id); else A.page(`lists|${l.id}`);
+}, { extra: first ? html`<p class="mut sm" style="margin-top:12px">${first.title} goes on it.</p>` : '' });
+A.newList = () => makeList();
 A.editList = id => { const l = listOf(S, id), n = wantsIn(S, id).length; edit('Edit list', listFields(l), v => { if (!v.title) return false; const t = tripFor(S, id); l.title = v.title.slice(0, 40); l.trip = !!v.trip; if (t) { if (l.trip) t.title = l.title; else planTrip(S, l, ''); } if (!l.trip) for (const x of wantsIn(S, id)) delete x.got; commit(); },
   { del: () => undoable(`${l.title}: deleted${n ? `, with ${plural(n, 'thing')}` : ''}`, () => { planTrip(S, l, ''); S.items = S.items.filter(x => !(x.kind === 'want' && x.list === id)); S.lists = S.lists.filter(k => k.id !== id); }) }); };
