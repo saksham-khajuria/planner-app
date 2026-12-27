@@ -356,3 +356,5 @@ form:not(:has([name=ask] option:is([value=count],[value=both]):checked)) label:h
 @media(max-width:350px){.pause>button{padding-right:92px;padding-left:16px}.pause .art{width:92px;height:62px}.pause .say{font-size:21px}[data-theme=hero] .pause .art{width:72px;height:72px}}
 .ch .acts{align-items:center}.nowb .btn{white-space:nowrap}@media(max-width:350px){.nowb{gap:6px}.nowb .btn:not(.p){padding-inline:10px}}
 .chip.new{border-style:dashed}.chip.new svg{width:16px;height:16px}
+.nt{font-weight:600}.note.nd{color:var(--mut);font-size:14px;margin-top:1px}
+.chip.go{background:var(--pri);color:var(--prit);border-color:transparent}

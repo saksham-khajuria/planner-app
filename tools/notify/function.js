@@ -386,7 +386,7 @@ function doneOn(S, date) {
   const said = new Set(out.filter(x => x.amount).map(x => costId(x.id))); // its price is on its own row already
   for (const e of of('expense')) if (!said.has(e.id)) out.push({ kind: 'expense', id: e.id, title: e.title, sub: e.cat, amount: e.amount });
   for (const e of of('paid')) out.push({ kind: 'paid', id: e.ref, title: e.title, sub: 'Bill paid', amount: e.amount });
-  for (const x of S.items) if (x.kind === 'note' && x.date === date) out.push({ kind: 'note', id: x.id, title: x.text, sub: 'Note' });
+  for (const x of S.items) if (x.kind === 'note' && x.date === date) out.push({ kind: 'note', id: x.id, title: noteName(x), sub: 'Note', note: x.title ? x.text : '' });
   return out;
 }
 // Everything done from one date to another, one row per thing with how many times, grouped by tab. Work and Life both count.
@@ -536,24 +536,42 @@ function onDay(S, date) {
 // The timer stores when it ends, so it stays right while the phone is locked.
 function timerLeft(t, nowMs) { return t.st === 'run' ? Math.max(0, (t.end - nowMs) / 1000) : t.st === 'done' ? 0 : t.left; }
 function settleTimer(S, nowMs) {
-  const t = S.timer;
+  const t = S.timer, day = iso(new Date(nowMs)), old = () => t.end > 0 && iso(new Date(t.end)) < day, fresh = () => { t.st = 'idle'; t.left = t.mins * 60; };
+  if ((t.st === 'done' || t.st === 'pause') && old()) { fresh(); return true; } // each day starts with a fresh timer
   if (t.st !== 'run' || nowMs < t.end) return false;
   const id = `s${t.end}`; // the same on every device, so one timer is counted once
   if (!S.entries.some(e => e.id === id)) S.entries.push({ id, kind: 'session', date: iso(new Date(t.end)), mins: t.mins, label: '' });
-  t.st = 'done';
+  if (old()) fresh(); else t.st = 'done'; // one that ended on an earlier day is counted there
   return true;
 }
 
 /* ---------- Pomodoros: one session record each, whether timed here or logged by hand ---------- */
 const pomosOn = (S, date) => S.entries.filter(e => e.kind === 'session' && e.date === date).length;
-function setPomos(S, date, n) {
+function setPomos(S, date, n, label = '') {
   const l = S.entries.filter(e => e.kind === 'session' && e.date === date), extra = new Set(l.slice(n));
   S.entries = S.entries.filter(e => !extra.has(e));
-  for (let i = l.length; i < n; i++) S.entries.push({ id: uid(), kind: 'session', date, mins: 25, label: '' });
+  for (let i = l.length; i < n; i++) S.entries.push({ id: uid(), kind: 'session', date, mins: 25, label });
+}
+
+// From the logger: "5" is the day's total and "+2" adds. A total never takes any away, so pasting it twice is safe.
+function logPomos(S, date, text, label = '') {
+  const m = /^(\+?)\s*(\d{1,2})$/.exec(text || ''), had = pomosOn(S, date); if (!m || +m[2] < 1 || +m[2] > 30) return null;
+  const n = Math.min(50, m[1] ? had + +m[2] : Math.max(had, +m[2])); setPomos(S, date, n, label); return { n, added: n - had };
+}
+
+/* ---------- notes: a title, and the note itself in `text` ---------- */
+// A note from before titles: its first line is the title, unless that is a paragraph.
+function splitNote(text) { const [first, ...rest] = text.trim().split('\n'); return first.length <= 120 ? { title: first.trim(), text: rest.join('\n').trim() } : { title: '', text: text.trim() }; }
+const noteName = n => n.title || n.text;
+// The same title on the same day is the same note: new details are added to it, and ones it has change nothing.
+function logNote(S, title, text, date) {
+  const x = S.items.find(i => i.kind === 'note' && i.date === date && sameName(noteName(i), title));
+  if (!x) { S.items.push({ id: uid(), kind: 'note', block: '', title, text, date }); return 'Note'; }
+  if (!text || x.text.includes(text)) return 'Already there'; x.text = [x.text, text].filter(Boolean).join('\n'); return 'Added to the note';
 }
 
 /* ---------- undo: the difference between two states ---------- */
-const PARTS = ['items', 'entries'];
+const PARTS = ['items', 'entries', 'lists'];
 function diff(before, after) {
   const out = { parts: {}, next: JSON.stringify(before.next) === JSON.stringify(after.next) ? undefined : before.next };
   for (const k of PARTS) {
@@ -567,6 +585,7 @@ function diff(before, after) {
 }
 function revert(S, d) {
   for (const k of PARTS) {
+    if (!d.parts[k]) continue; // a run from before lists were kept here
     const { added, restore } = d.parts[k], gone = new Set(added);
     S[k] = S[k].filter(x => !gone.has(x.id));
     for (const x of restore) { const i = S[k].findIndex(y => y.id === x.id); if (i < 0) S[k].push(x); else S[k][i] = x; }

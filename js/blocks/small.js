@@ -1,7 +1,7 @@
 // The square version of every block: what it is, the one thing worth knowing, and a tap to open the rest.
 import { S } from '../db.js';
 import { html, icon, col, check, cash, time, md, fmt, ui, item, plural, ib } from '../ui.js';
-import { today, topFor, scoreOf, dayGroups, carried, scheduleFor, eventsOn, doneOn, pomosOn, workOn, workText, timerLeft, openTasks, byTodo, progress, spentIn, moneyFor, billPaid, billDue, didDates, nextDue, weekOf, streak, trackOn, countFor, rateFor, pct, daysBetween, addDays, monthOf, isTask, listOf, tripText } from '../logic.js';
+import { today, noteName, topFor, scoreOf, dayGroups, carried, scheduleFor, eventsOn, doneOn, pomosOn, workOn, workText, timerLeft, openTasks, byTodo, progress, spentIn, moneyFor, billPaid, billDue, didDates, nextDue, weekOf, streak, trackOn, countFor, rateFor, pct, daysBetween, addDays, monthOf, isTask, listOf, tripText } from '../logic.js';
 import { line } from './pause.js';
 import { pick } from './now.js';
 import { dueList } from './day.js';
@@ -13,7 +13,7 @@ const events = (from, to = '9', block) => S.items.filter(x => x.kind === 'event'
 const inBlock = (b, kind) => S.items.filter(x => x.kind === kind && x.block === b.id);
 const more = (n, w = 'more') => (n > 0 ? `+${n} ${w}` : '');
 const notes = b => S.items.filter(x => x.kind === 'note' && (b.type === 'latest' || x.block === b.id || (!x.block && S.tabs.flatMap(t => t.blocks).find(k => k.type === 'notes')?.id === b.id))).sort((a, c) => a.date.localeCompare(c.date));
-const note = b => { const l = notes(b), n = l.at(-1); return { ic: 'pen', ...(n ? { text: n.text, sub: more(l.length - 1) } : { text: 'No notes yet' }), act: ib('plus', 'New note', 'newNote', b.type === 'notes' ? b.id : '') }; };
+const note = b => { const l = notes(b), n = l.at(-1); return { ic: 'pen', ...(n ? { text: noteName(n), sub: more(l.length - 1) } : { text: 'No notes yet' }), act: ib('plus', 'New note', 'newNote', b.type === 'notes' ? b.id : '') }; };
 const coming = (b, l) => { const e = l[0]; return { ic: 'cal', c: 'rose', ...(e ? { big: md(e.date), sub: [e.title, e.time && time(e.time)].filter(Boolean).join(', ') } : { text: 'Nothing coming up' }) }; };
 const list = (ic, l, none, c) => ({ ic, c, ...(l.length ? { big: l.length, sub: l[0].title } : { text: none }) });
 

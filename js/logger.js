@@ -1,5 +1,5 @@
 // Turns pasted commands into changes. Plain code: no AI, no network. It works on a copy, so a preview changes nothing.
-import { sameName, choose, focusOf, workLater, planFor, dayOf, planOf, notToday, putOff, findList, toList, counts, unitOf, whatOf, quickTiles, isTask, finishTask, logCost, finishTrip, listOf, wantsIn, isDate, isTime, today as realToday, uid, topFor, countFor, billPaid, cents, catsOf, catName, PRI, monthOf, pruneProject, spanOf, hm } from './logic.js';
+import { logPomos, logNote, sameName, choose, focusOf, workLater, planFor, dayOf, planOf, notToday, putOff, findList, toList, counts, unitOf, whatOf, quickTiles, isTask, finishTask, logCost, finishTrip, listOf, wantsIn, isDate, isTime, today as realToday, uid, topFor, countFor, billPaid, cents, catsOf, catName, PRI, monthOf, pruneProject, spanOf, hm } from './logic.js';
 import { Problem, fail, heading, readLine, parseTime, parseWhen } from './paste.js';
 import { tidyNotify, GAPS, LEADS } from './remind.js';
 
@@ -35,9 +35,8 @@ const newTodo = o => ({ id: uid(), kind: 'todo', block: '', due: '', pri: 0, don
 
 const COMMANDS = {
   pomodoro(S, [n, ...p], now) {
-    const c = whole(n, 30, 'Sessions'), x = extras(p, ['on'], now);
-    for (let i = 0; i < c; i++) S.entries.push({ id: uid(), kind: 'session', date: x.date, mins: 25, label: x.rest.join(', ') });
-    return [`${c} focus session${c > 1 ? 's' : ''} of 25 min${when(x.date, now)}`, x.date];
+    const x = extras(p, ['on'], now), r = logPomos(S, x.date, n, x.rest.join(', ')); if (!r) fail('Sessions must be a number from 1 to 30');
+    const said = `${r.n} focus session${r.n > 1 ? 's' : ''} of 25 min${when(x.date, now)}`; return r.added ? [said, x.date] : [`Already logged: ${said}`];
   },
   done(S, [name, ...p], now) {
     const x = extras(p, ['on'], now); none(x.rest);
@@ -96,7 +95,7 @@ const COMMANDS = {
     S.items.push({ id: uid(), kind: 'event', title, date: d, time: tm, cat: c, block: '', done: '', note: '' }); return [`Event ${d}${tm ? ' ' + tm : ''}: ${title} (${c})`];
   },
   next(S, p, now) { const text = need(p.join(' | '), 'next step'); S.next = { text, date: now }; return [`Next step: ${text}`]; },
-  note(S, p, now) { const text = need(p.join(' | '), 'note text'); if (!S.tabs.some(t => t.blocks.some(b => b.type === 'notes'))) fail('Add a Notes block to a tab first'); S.items.push({ id: uid(), kind: 'note', block: '', text, date: now }); return [`Note: ${text}`]; },
+  note(S, [title, ...p], now) { need(title, 'note title'); if (!S.tabs.some(t => t.blocks.some(b => b.type === 'notes'))) fail('Add a Notes block to a tab first'); return [`${logNote(S, title, p.join(' | '), now)}: ${title}`]; },
   spent(S, [amt, cat, ...p], now) {
     const a = amount(amt), x = extras(p, ['on'], now), c = catName(S, need(cat, 'category')), made = catsOf(S).includes(c) ? '' : ', new category';
     S.entries.push({ id: uid(), kind: 'expense', date: x.date, title: x.rest.join(', ') || c, amount: a, cat: c });
@@ -167,6 +166,7 @@ export function runLog(text, state, now = realToday()) {
   return { state: S, results, dates: [...dates] };
 }
 
+export const isInstructions = t => /^\s*You are the logger for my planner app\./.test(t);
 // Names only: no amounts, notes or history. Written so any assistant can follow it.
 export function instructions(S, now = realToday()) {
   const names = k => S.items.filter(i => i.kind === k).map(i => i.title), or = (l, none) => l.join(', ') || none;
@@ -227,14 +227,14 @@ List: things I want to buy, or do some day, that I just do not want to forget. M
 - [x] List - Groceries - Price: 54.20   (I went: the whole list is emptied)
 - [x] List - Groceries > Milk, eggs   (I got only these; the rest stays)
 - [x] List - Shopping > Running shoes - Price: 90   (bought that one)
-Note: a thought to keep
-- [x] Note - Free text
+Note: something to keep, not to do: an idea, a fact, a code, or when I say "note this" or "write this down"
+- [x] Note - Title - the details   (a short title of a few words, then everything else I said about it. Write \\n where a new line should start. The same title on the same day adds to that note)
 Event: happens at a fixed time, such as an appointment, meeting or flight
 - [ ] Event - Title - Time: ${say(on(4))} at 3:00 PM   (an event always needs its date; ask if I leave it out)
 Money: a purchase that is not on a list and is not something I did, one line each
 - [x] Money - 12.50 - Category - What it was - Time: ${say(on(-1))}
 Focus sessions
-- [x] Pomodoro - 5
+- [x] Pomodoro - 5   (the total for that day. For more on top of what is logged, write +2. Another day: add its Time)
 Planning today: Today shows one thing right now and what is up next. To put something on today, write its [ ] line with Plan and today's date, also for an activity such as Gym. Other changes, only when I ask:
 now | Gym   (do this one now; "now | off" lets the app pick)
 later | work | ${say(on((8 - on(0).getDay()) % 7 || 7))}   (a day off: moves every work task on today to that day)

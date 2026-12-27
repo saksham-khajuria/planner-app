@@ -93,7 +93,7 @@ document.addEventListener('keydown', e => {
 
 let day = today(), left = Date.now();
 function newDay() { const now = today(); if (now === day) return false; if (ui.sel === day) ui.sel = now; if (ui.at === day) ui.at = now; if (ui.calMonth === monthOf(day)) ui.calMonth = monthOf(now); day = now; return true; }
-setInterval(() => { tick(); if (newDay()) commit(); }, 500);
+setInterval(() => { tick(); if (newDay()) { settleTimer(S, Date.now()); commit(); again(); } }, 500);
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible') { flush(); left = Date.now(); return; }
   const changed = await refresh().catch(() => false); const settled = settleTimer(S, Date.now()), turned = newDay();

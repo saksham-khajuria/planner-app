@@ -2,7 +2,7 @@
 import { S } from '../db.js';
 import { html, A, F, BLOCKS, card, check, ib, icon, empty, addForm, commit, undoable, form, edit, item, add, ui, fmt, time, md, plural, render, col } from '../ui.js';
 import { bar } from '../charts.js';
-import { today, daysBetween, pct, uid, logCost } from '../logic.js';
+import { today, daysBetween, pct, uid, logCost, splitNote } from '../logic.js';
 import { costFields, readCost, costText } from './todo.js';
 
 const remove = (x, msg) => ({ del: () => undoable(msg, () => { S.items = S.items.filter(i => i !== x); }, [x.date].filter(d => d && d <= today())) });
@@ -39,11 +39,15 @@ BLOCKS.events = { name: 'Events', desc: 'Dated items, also shown in Calendar', r
 
 /* notes: ones written by the logger have no block and appear in the first Notes block */
 const firstNotes = () => S.tabs.flatMap(t => t.blocks).find(b => b.type === 'notes')?.id;
-A.newNote = block => form('New note', [{ name: 'text', label: 'Note', type: 'area', required: true }], v => { if (!v.text) return false; add({ kind: 'note', block, text: v.text, date: today() }); commit(); });
-A.editNote = id => { const n = item(id); edit('Edit note', [{ name: 'text', label: 'Note', type: 'area', value: n.text, required: true }], v => { if (!v.text) return false; n.text = v.text; commit(); }, remove(n, 'Note deleted')); };
+// Either one is enough: details with no title lend it their first line.
+export const readNote = (title, text) => (title ? { title, text } : splitNote(text));
+const noteFields = n => [{ name: 'title', label: 'Title', value: n?.title, focus: !n }, { name: 'text', label: 'Details', type: 'area', value: n?.text }, { name: 'date', label: 'Date', type: 'date', value: n?.date || today() }];
+A.newNote = block => form('New note', noteFields(), v => { if (!v.title && !v.text) return false; add({ kind: 'note', block, ...readNote(v.title, v.text), date: v.date || today() }); commit(); });
+export const noteRow = (cut = '') => n => html`<li class="row"><button class="t" data-a="editNote" data-x="${n.id}">${n.title ? html`<span class="tx nt">${n.title}</span>` : ''}${n.text ? html`<span class="note ${n.title ? 'nd' : ''} ${cut}">${n.text}</span>` : ''}<small>${md(n.date)}</small></button></li>`;
+A.editNote = id => { const n = item(id); edit('Edit note', noteFields(n), v => { if (!v.title && !v.text) return false; n.title = v.title; n.text = v.text; n.date = v.date || n.date; commit(); }, remove(n, 'Note deleted')); };
 A.moreNotes = id => { ui['n' + id] = !ui['n' + id]; render(); };
-BLOCKS.notes = { name: 'Notes', desc: 'Free text', render: (b, t) => {
+BLOCKS.notes = { name: 'Notes', desc: 'A title and the details', render: (b, t) => {
   const l = S.items.filter(x => x.kind === 'note' && (x.block === b.id || (!x.block && firstNotes() === b.id))).reverse(), all = ui['n' + b.id];
   if (!l.length && t.id === 'today') return ''; // + adds a note
-  return card(b, html`${l.length ? html`<ul>${(all ? l : l.slice(0, 5)).map(n => html`<li class="row"><button class="t" data-a="editNote" data-x="${n.id}"><span class="note">${n.text}</span><small>${md(n.date)}</small></button></li>`)}</ul>` : empty('No notes yet. Tap + Note to add one.')}${l.length > 5 ? html`<button class="btn" data-a="moreNotes" data-x="${b.id}">${all ? 'Show fewer' : `Show all ${l.length}`}</button>` : ''}`, html`<button class="btn" data-a="newNote" data-x="${b.id}">${icon('plus')}Note</button>`);
+  return card(b, html`${l.length ? html`<ul>${(all ? l : l.slice(0, 5)).map(noteRow('two'))}</ul>` : empty('No notes yet. Tap + Note to add one.')}${l.length > 5 ? html`<button class="btn" data-a="moreNotes" data-x="${b.id}">${all ? 'Show fewer' : `Show all ${l.length}`}</button>` : ''}`, html`<button class="btn" data-a="newNote" data-x="${b.id}">${icon('plus')}Note</button>`);
 } };

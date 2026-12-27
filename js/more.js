@@ -1,9 +1,9 @@
 // Logger, Manual, Backup and Settings.
 import { S, replace, keepCopy, exportText } from './db.js';
-import { html, A, F, $, show, close, ask, commit, since, toast, render, ui, ib, fields, md, plural } from './ui.js';
+import { html, A, F, $, show, close, ask, commit, since, toast, undoable, render, ui, ib, fields, md, plural } from './ui.js';
 import { scene } from './climb.js';
 import { LOOKS, theme } from './looks.js';
-import { runLog, instructions } from './logger.js';
+import { runLog, instructions, isInstructions } from './logger.js';
 import { today, diff, revert, daysBetween } from './logic.js';
 import { tidy } from './state.js';
 import { RELEASE } from './version.js';
@@ -16,7 +16,7 @@ let draft = '';
 // Opens the person's own Apple shortcut, which starts a voice chat with Claude. The name must match the shortcut's exactly.
 const SHORTCUT = 'talk to claude', iPhone = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 A.logger = () => {
-  show('Logger', html`<p class="mut sm">One thing per line. Start with Work, Life or an activity.</p>${iPhone ? html`<a class="chip" style="margin-top:10px;color:inherit;text-decoration:none" href="shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT)}">Talk to Claude</a>` : ''}<textarea class="fi" id="logbox" style="margin-top:10px;font-family:ui-monospace,Menlo,monospace;font-size:16px" aria-label="Commands" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="- [ ] Work - Fix login - Due: Dec 28, 2026">${'\n' + draft}</textarea><div id="logout"></div>
+  show('Logger', html`<p class="mut sm">One thing per line. Start with Work, Life or an activity.</p><div class="chips" style="margin-top:10px">${iPhone ? html`<a class="chip" style="color:inherit;text-decoration:none" href="shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT)}">Talk to Claude</a>` : ''}<button class="chip go" data-a="logPaste">Paste and run</button></div><textarea class="fi" id="logbox" style="margin-top:10px;font-family:ui-monospace,Menlo,monospace;font-size:16px" aria-label="Commands" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="- [ ] Work - Fix login - Due: Dec 28, 2026">${'\n' + draft}</textarea><div id="logout"></div>
     <div class="fa stick">${S.undo ? html`<button class="btn d" data-a="logUndo">Undo last run</button>` : ''}<button class="btn" data-a="logCopy">Copy AI instructions</button><button class="btn p" data-a="logRun" id="logrun" disabled>Run</button></div>`);
   $('#logbox').oninput = preview; preview();
 };
@@ -29,6 +29,21 @@ function preview() {
 A.logTo = place => { // put the name in front of the lines that had none
   const at = new Set(runLog(draft, S).results.filter(x => x.where).map(x => x.at));
   $('#logbox').value = draft.split(/\r?\n/).map((l, i) => (at.has(i) ? l.trim().replace(/^((?:[-*•]\s+)?(?:\[[^\]]?\]\s*)?)/, (_, box) => `${box}${place} - `) : l)).join('\n'); preview();
+};
+// One tap: what was copied is run straight away, with Undo in the message. Whatever cannot run waits in the box.
+let ran = '';
+A.logPaste = async () => {
+  const say = t => { const o = $('#logout'); if (!o) return; o.querySelector('.said')?.remove(); o.insertAdjacentHTML('afterbegin', String(html`<p class="notice said" role="status" style="margin-top:12px">${t}</p>`)); };
+  let t = ''; try { t = (await navigator.clipboard.readText()).trim(); } catch { return say('Could not read what you copied. Press and hold in the box, then choose Paste.'); }
+  const box = $('#logbox'); if (!box) return; // closed in the meantime
+  if (!t) return say('Nothing copied yet.');
+  if (isInstructions(t)) return say('Those are the AI instructions. Copy the lines from Claude first.');
+  const r = runLog(t, S), ok = r.results.filter(x => x.ok), keep = m => { box.value = [box.value.trim(), t].filter((x, i, l) => x && l.indexOf(x) === i).join('\n'); preview(); say(m); };
+  if (!ok.length) return keep('None of this could run. See below.');
+  if (t === ran) return keep('You ran exactly this a moment ago. Tap Run to do it again.');
+  ran = t; const bad = r.results.length - ok.length; r.state.undo = { ...diff(S, r.state), dates: r.dates };
+  close(); undoable(ok.length === 1 ? ok[0].msg : `${plural(ok.length, 'line')} logged`, () => replace(r.state), r.dates.length ? since(r.dates.toSorted()[0]) : []);
+  if (bad) { draft = r.results.filter(x => !x.ok).map(x => x.keep).join('\n'); A.logger(); say(`${plural(ok.length, 'line')} logged. ${plural(bad, 'line')} could not run: fix ${bad === 1 ? 'it' : 'them'} here.`); }
 };
 A.logRun = () => {
   const r = runLog($('#logbox').value, S), bad = r.results.filter(x => !x.ok); if (bad.length === r.results.length) return;

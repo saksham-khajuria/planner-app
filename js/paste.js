@@ -1,5 +1,5 @@
 // Reads checklist lines such as "- [x] Work - Fix login - Time: Dec 22, 2026 at 11:00 AM". Plain rules: no AI, no network.
-import { uid, isDate, isTime, addDays, daysBetween, isTask, openTasks, projectOf, cents, catsOf, catName, knownCat, PRI, sameName, logDid, spanOf, hm, dayOf, planFor, setCost, logCost, moveCost, listOf, wantsIn, tripFor, addWants, planTrip, finishTrip, takeWant, findList, newList, setAsk, askOf, counts, times, unitOf, setWhat, whatOf, countOf, amountText, quickTiles, showTile, hideTile } from './logic.js';
+import { logPomos, logNote, uid, isDate, isTime, addDays, daysBetween, isTask, openTasks, projectOf, cents, catsOf, catName, knownCat, PRI, sameName, logDid, spanOf, hm, dayOf, planFor, setCost, logCost, moveCost, listOf, wantsIn, tripFor, addWants, planTrip, finishTrip, takeWant, findList, newList, setAsk, askOf, counts, times, unitOf, setWhat, whatOf, countOf, amountText, quickTiles, showTile, hideTile } from './logic.js';
 
 export class Problem extends Error { constructor(m, where) { super(m); this.where = where; } }
 export const fail = (m, where) => { throw new Problem(m, where); };
@@ -244,13 +244,13 @@ export function readLine(S, line, now, head, prune) {
       S.entries.push({ id: uid(), kind: 'expense', date: past, title, amount, cat: c }); return [`Spent ${amount.toFixed(2)} on ${title} (${c}${fresh ? ', new category' : ''}), ${short(past, now)}`];
     }
     case 'pomodoro': {
-      const n = segs[0]; if (!/^\d{1,2}$/.test(n || '') || +n < 1 || +n > 30) fail('Pomodoro needs a number from 1 to 30');
-      for (let i = 0; i < +n; i++) S.entries.push({ id: uid(), kind: 'session', date: past, mins: 25, label: segs.slice(1).join(', ') });
-      return [`${n} Pomodoro${+n > 1 ? 's' : ''}, ${short(past, now)}`, past];
+      const r = logPomos(S, past, segs[0], segs.slice(1).join(', ')); if (!r) fail('Pomodoro needs a number from 1 to 30, like 5 or +2');
+      const said = `${r.n} Pomodoro${r.n > 1 ? 's' : ''}, ${short(past, now)}`; return r.added ? [said, past] : [`Already logged: ${said}`];
     }
     default: {
       if (!S.tabs.some(t => t.blocks.some(b => b.type === 'notes'))) fail('Add a Notes block to a tab first');
-      S.items.push({ id: uid(), kind: 'note', block: '', text: need(segs.join(' - '), 'note text'), date: past }); return [`Note: ${segs.join(' - ')}`];
+const title = need(segs[0], 'note title'), text = segs.slice(1).join(' - ').replace(/^(?:details?|note)\s*:\s*/i, '').replace(/\s*\\n\s*/g, '\n');
+      return [`${logNote(S, title, text, past)}: ${title}`];
     }
   }
 }

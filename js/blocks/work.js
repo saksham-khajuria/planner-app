@@ -18,9 +18,9 @@ F.top = v => { if (v.title) { newTodo({ title: v.title, project: '', top: ui.sel
 const setCount = (d, n) => undoable(`${plural(n, 'Pomodoro')}${d === today() ? ' today' : ` on ${md(d)}`}`, () => setPomos(S, d, n), [d]);
 A.pomo = n => setCount(ui.sel, Math.min(50, Math.max(0, pomosOn(S, ui.sel) + +n)));
 A.editPomos = () => { const d = ui.sel; edit(`Pomodoros, ${d === today() ? 'today' : short(d)}`, [{ name: 'n', label: 'How many did you do?', type: 'number', min: 0, max: 50, value: pomosOn(S, d) || '', focus: true }], v => { if (v.n === '') return; /* an emptied box is not zero */ setPomos(S, d, Math.min(50, Math.max(0, Math.round(+v.n) || 0))); commit(d); }); };
-BLOCKS.pomos = { name: 'Pomodoros', desc: 'How many you did, by tap or by number', render: b => {
-  const n = pomosOn(S, ui.sel), off = ui.sel > today(), week = weekOf(ui.sel).reduce((a, d) => a + pomosOn(S, d), 0);
-  return card(b, html`<div class="pomos"><button class="t" data-a="editPomos" ${off ? html`disabled` : ''} aria-label="${plural(n, 'Pomodoro')}. Tap to type a number"><span class="big num">${n}</span><small>done ${ui.sel === today() ? 'today' : md(ui.sel)}</small></button>${ib('minus', 'One less Pomodoro', 'pomo', -1, off || !n)}<button class="btn p" data-a="pomo" data-x="1" ${off ? html`disabled` : ''}>+1</button></div>`, html`<span class="mut sm num">${week} this week</span>`);
+BLOCKS.pomos = { name: 'Pomodoros', desc: 'How many you did each day, by tap or by number', render: b => {
+  const n = pomosOn(S, ui.sel), off = ui.sel > today(), days = weekOf(ui.sel).map(d => ({ n: pomosOn(S, d), label: fmt(d, { weekday: 'short' }), on: d === ui.sel })), week = days.reduce((a, d) => a + d.n, 0);
+  return card(b, html`<div class="pomos"><button class="t" data-a="editPomos" ${off ? html`disabled` : ''} aria-label="${plural(n, 'Pomodoro')}. Tap to type a number"><span class="big num">${n}</span><small>done ${ui.sel === today() ? 'today' : md(ui.sel)}</small></button>${ib('minus', 'One less Pomodoro', 'pomo', -1, off || !n)}<button class="btn p" data-a="pomo" data-x="1" ${off ? html`disabled` : ''}>+1</button></div>${week ? bars(days, 'Pomodoros this week') : ''}`, html`<span class="mut sm num">${week} this week</span>`);
 } };
 
 /* focus timer: a small button that opens the timer */

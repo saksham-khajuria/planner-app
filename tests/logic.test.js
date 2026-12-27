@@ -80,7 +80,7 @@ test('timer finishes while the phone was locked, and logs once', () => {
 });
 test('backup round trip keeps custom tabs; bad files are refused or cleaned', () => {
   const S = blank(); S.tabs.push({ id: 'h', name: 'Health', icon: 'drop', color: 'slate', builtin: false, blocks: TEMPLATES.daily.blocks() });
-  S.items.push(todo({ block: 'k', due: '2026-12-26' }), { id: 'n', kind: 'note', block: '', text: '<b>x</b>', date: '2026-12-23' });
+  S.items.push(todo({ block: 'k', due: '2026-12-26' }), { id: 'n', kind: 'note', block: '', title: '', text: '<b>x</b>', date: '2026-12-23' });
   S.entries.push({ id: 'c', kind: 'count', date: '2026-12-23', ref: S.tabs[5].blocks[0].id, n: 4 }); S.manual = { text: '# Hi', date: '2026-12-23' };
   L.saveScore(S, L.today(), L.today());
   eq(tidy(JSON.parse(JSON.stringify(S))), S); eq(tidy(tidy(S)), tidy(S));
@@ -126,7 +126,7 @@ test('version 1 data upgrades without losing anything', () => {
   old.tabs[0].blocks = T(['summary', 'week', 'cards', 'due', 'schedule', 'coming', 'notes']); old.tabs[2].blocks = old.tabs[2].blocks.slice(0, -3);
   old.entries = [{ id: 'd', kind: 'did', date: '2026-12-28', ref: 'gym', note: 'legs', mins: 45 }];
   old.items = [{ id: 'gym', kind: 'rhythm', title: 'Gym', per: 'week', n: 3, block: areas(old)[0].id, from: '2026-12-24' }];
-  const S = tidy(old); eq(S.v, 19); eq(S.entries[0].itemId, 'gym'); eq(L.didDates(S, 'gym'), ['2026-12-28']);
+  const S = tidy(old); eq(S.v, 20); eq(S.entries[0].itemId, 'gym'); eq(L.didDates(S, 'gym'), ['2026-12-28']);
   eq(S.tabs[0].blocks.map(b => b.type), DAY);
   eq([S.tabs[0].blocks[1].id, S.tabs[2].blocks.at(-1).type, S.tabs[2].blocks.length], ['week1', 'lists', 8]); eq(tidy(S), S);
   old.tabs[0].blocks = T(['notes', 'due', 'summary']); eq(tidy(old).tabs[0].blocks.slice(0, 3).map(b => b.type), ['notes', 'due', 'summary']);

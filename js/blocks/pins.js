@@ -3,6 +3,7 @@ import { S } from '../db.js';
 import { html, A, F, $, BLOCKS, PAGES, card, check, tile, icon, ib, empty, addForm, commit, show, item, ui, md } from '../ui.js';
 import { today, weekOf, didDates, isTask, projectOf, byTodo, timeOn, hm } from '../logic.js';
 import { newTodo, whenText, adminOf } from './todo.js';
+import { noteRow } from './general.js';
 
 const MAX = { work: 2, life: 3 }, kindOf = t => (t.id === 'work' ? 'work' : 'life');
 const areaName = x => S.tabs.flatMap(t => t.blocks).find(b => b.id === x.block)?.title || '';
@@ -48,10 +49,9 @@ BLOCKS.pins = { name: 'Pinned', desc: 'The few things you want in front of you',
 
 /* the latest notes from everywhere, with the rest on a page */
 const notes = () => S.items.filter(x => x.kind === 'note').map((n, i) => ({ n, i })).sort((a, b) => b.n.date.localeCompare(a.n.date) || b.i - a.i).map(x => x.n);
-const noteRow = clamp => n => html`<li class="row"><button class="t" data-a="editNote" data-x="${n.id}"><span class="note ${clamp ? 'two' : ''}">${n.text}</span><small>${md(n.date)}</small></button></li>`;
 const plus = html`<button class="btn" data-a="newNote" data-x="">${icon('plus')}Note</button>`;
 BLOCKS.latest = { name: 'Latest notes', desc: 'Your three newest notes', render: b => {
   const l = notes();
-  return card(b, html`${l.length ? html`<ul>${l.slice(0, 3).map(noteRow(true))}</ul>` : ''}${l.length > 3 ? html`<button class="btn" data-a="page" data-x="notes|">See all ${l.length}</button>` : ''}`, plus);
+  return card(b, html`${l.length ? html`<ul>${l.slice(0, 3).map(noteRow('two'))}</ul>` : ''}${l.length > 3 ? html`<button class="btn" data-a="page" data-x="notes|">See all ${l.length}</button>` : ''}`, plus);
 } };
 PAGES.notes = () => { const l = notes(); return { title: 'Notes', color: S.tabs.find(t => t.id === 'life').color, body: html`<section class="card"><div class="ch"><span class="mut sm">Newest first</span>${plus}</div>${l.length ? html`<ul>${l.map(noteRow())}</ul>` : empty('No notes yet.')}</section>` }; };
