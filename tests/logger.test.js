@@ -172,3 +172,7 @@ test('expenses read in either order, with a date, a known or a new category', ()
   eq(got('- [x] Money - $1,450.00 - bills and rent - Rent'), [1450, 'Bills & rent', 'Rent', now]); eq(got('- [x] Money - 27 - Pizza'), [27, 'Other', 'Pizza', now]); eq(got('- [x] Money - 64.2 - groceries'), [64.2, 'Groceries', 'Groceries', now]);
   assert.match(got('- [ ] Money - 50 - Wants - Shoes'), /already spent/); assert.match(got('- [x] Money - Food - Pizza'), /amount/);
 });
+test('the instructions say what to answer when the planner cannot do something', () => {
+  const t = instructions(blank(), now), at = t.indexOf('\nNOT IN THE PLANNER\n'); assert.ok(at > 0 && at < t.indexOf('\nMY NAMES\n'));
+  for (const w of ['You asked for:', 'Not possible:', 'Instead:', 'Only by hand in the app:', 'repeat by themselves', 'Hindi, English or both']) assert.ok(t.includes(w), w);
+});
