@@ -167,6 +167,21 @@ export function runLog(text, state, now = realToday()) {
   return { state: S, results, dates: [...dates] };
 }
 
+// The same instructions for a shortcut that sends one message and copies the one answer: nobody is there to reply to a
+// question, and the text is kept and used on later days, so the shortcut adds the date itself.
+export const SHORTCUT = 'Log to Planner';
+export const isInstructions = t => /^\s*You are the logger for my planner app\./.test(t);
+export const oneReply = (S, now = realToday()) => `${instructions(S, now).replace(/^Today is .*$/m, 'The current date is given at the end, after these instructions. Work every date out from that one: the dates in the examples below may be old.')}
+
+ONE REPLY ONLY
+This comes from a shortcut. Your reply is copied straight into the app and I cannot answer you, so these rules beat everything above:
+- Never ask a question. Reply only with the lines: no greeting, no comment, no code block.
+- Unsure whether something is a one-off: treat it as a one-off.
+- An answer, a time or a price I did not give: write the line without it.
+- Money I spent with no amount: write it as a finished to-do, [x] Life - What I bought.
+- An event with no date: write it as a to-do, [ ] Life - Title.
+- What I said was dictated, so fix words that were clearly misheard, using MY NAMES.`;
+
 // Names only: no amounts, notes or history. Written so any assistant can follow it.
 export function instructions(S, now = realToday()) {
   const names = k => S.items.filter(i => i.kind === k).map(i => i.title), or = (l, none) => l.join(', ') || none;

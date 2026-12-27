@@ -3,7 +3,7 @@ import { S, replace, keepCopy, exportText } from './db.js';
 import { html, A, F, $, show, close, ask, commit, since, toast, render, ui, ib, fields, md, plural } from './ui.js';
 import { scene } from './climb.js';
 import { LOOKS, theme } from './looks.js';
-import { runLog, instructions } from './logger.js';
+import { runLog, instructions, oneReply, isInstructions, SHORTCUT } from './logger.js';
 import { today, diff, revert, daysBetween } from './logic.js';
 import { tidy } from './state.js';
 import { RELEASE } from './version.js';
@@ -13,8 +13,9 @@ import { pushText } from './push.js';
 /* logger */
 const results = r => html`<ul class="res">${r.map(x => html`<li><span class="${x.ok ? '' : 'bad'}" aria-label="${x.ok ? 'OK' : 'Problem'}">${x.ok ? '✓' : '!'}</span><span class="${x.ok ? '' : 'bad'}">${x.msg}${x.ok ? '' : html`<small>${x.line}</small>`}</span></li>`)}</ul>`;
 let draft = '';
+const iPhone = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); // the only ones with Shortcuts and dictation in it
 A.logger = () => {
-  show('Logger', html`<p class="mut sm">One thing per line. Start with Work, Life or an activity.</p><textarea class="fi" id="logbox" style="margin-top:10px;font-family:ui-monospace,Menlo,monospace;font-size:16px" aria-label="Commands" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="- [ ] Work - Fix login - Due: Dec 28, 2026">${'\n' + draft}</textarea><div id="logout"></div>
+  show('Logger', html`<p class="mut sm">One thing per line. Start with Work, Life or an activity.</p><div class="chips" style="margin-top:10px">${iPhone ? html`<button class="chip" data-a="logTalk">Talk to Claude</button>` : ''}<button class="chip" data-a="logPaste">Paste</button></div><textarea class="fi" id="logbox" style="margin-top:10px;font-family:ui-monospace,Menlo,monospace;font-size:16px" aria-label="Commands" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="- [ ] Work - Fix login - Due: Dec 28, 2026">${'\n' + draft}</textarea><div id="logout"></div>
     <div class="fa stick">${S.undo ? html`<button class="btn d" data-a="logUndo">Undo last run</button>` : ''}<button class="btn" data-a="logCopy">Copy AI instructions</button><button class="btn p" data-a="logRun" id="logrun" disabled>Run</button></div>`);
   $('#logbox').oninput = preview; preview();
 };
@@ -36,6 +37,19 @@ A.logRun = () => {
 };
 A.logUndo = () => { const u = S.undo; if (!u) return; revert(S, u); S.undo = null; close(); commit(...(u.dates?.length ? since(u.dates.toSorted()[0]) : [])); toast('Last run undone'); };
 A.logCopy = async () => { const t = instructions(S); try { await navigator.clipboard.writeText(t); toast('Copied. Paste it at the start of a chat with Claude or any AI.'); } catch { show('AI instructions', html`<p class="mut sm">Select all and copy.</p><textarea class="fi" style="height:50dvh" readonly>${'\n' + t}</textarea>`); } };
+
+// Hands today's instructions to the shortcut, which listens, asks Claude and copies the answer. Then Paste brings it in.
+A.logTalk = async () => {
+  try { await navigator.clipboard.writeText(oneReply(S)); } catch { return toast('Could not copy the instructions. Please try again.'); }
+  location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT)}&input=clipboard`;
+};
+A.logPaste = async () => {
+  let t = ''; try { t = await navigator.clipboard.readText(); } catch { return toast('Press and hold in the box, then choose Paste.'); }
+  const box = $('#logbox'); if (!box) return;
+  if (!t.trim()) return toast('Nothing copied yet.');
+  if (isInstructions(t)) return toast('Those are the instructions, not the answer. Talk to Claude first.');
+  box.value = box.value.trim() ? `${box.value.trimEnd()}\n${t.trim()}` : t.trim(); preview();
+};
 
 /* menu */
 const fade = go => {
