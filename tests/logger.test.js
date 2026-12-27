@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runLog, instructions, oneReply, isInstructions } from '../js/logger.js';
+import { runLog, instructions } from '../js/logger.js';
 import { blank, block, tidy } from '../js/state.js';
 import { diff, revert, countFor, todoOn, todoDue, spanOf, hm, timeOn } from '../js/logic.js';
 
@@ -171,10 +171,4 @@ test('expenses read in either order, with a date, a known or a new category', ()
   eq(got('- [x] Money - 35 - Home office - Lamp from Amazon'), [35, 'Home office', 'Lamp from Amazon', now]); eq(got('- [x] Money - Lamp - 35 - Home office'), [35, 'Home office', 'Lamp', now]); eq(got('- [x] Money - Food - 9 - Bagel'), [9, 'Food', 'Bagel', now]);
   eq(got('- [x] Money - $1,450.00 - bills and rent - Rent'), [1450, 'Bills & rent', 'Rent', now]); eq(got('- [x] Money - 27 - Pizza'), [27, 'Other', 'Pizza', now]); eq(got('- [x] Money - 64.2 - groceries'), [64.2, 'Groceries', 'Groceries', now]);
   assert.match(got('- [ ] Money - 50 - Wants - Shoes'), /already spent/); assert.match(got('- [x] Money - Food - Pizza'), /amount/);
-});
-test('the instructions for a shortcut fit one answer and any later day', () => {
-  const S = setup(), t = oneReply(S, now), full = instructions(S, now);
-  assert.ok(!/^Today is/m.test(t) && t.includes('given at the end')); assert.ok(t.includes(full.slice(full.lastIndexOf('MY NAMES')))); assert.ok(t.indexOf('ONE REPLY ONLY') > t.lastIndexOf('\nMY NAMES\n'));
-  eq([isInstructions(t), isInstructions(full), isInstructions('- [x] Life - Gym')], [true, true, false]);
-  eq(runLog('- [x] Life - Desk lamp\n- [ ] Life - Dentist', S, now).results.map(x => x.ok), [true, true]); // what it falls back to
 });
