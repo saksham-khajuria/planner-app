@@ -13,8 +13,10 @@ import { pushText } from './push.js';
 /* logger */
 const results = r => html`<ul class="res">${r.map(x => html`<li><span class="${x.ok ? '' : 'bad'}" aria-label="${x.ok ? 'OK' : 'Problem'}">${x.ok ? '✓' : '!'}</span><span class="${x.ok ? '' : 'bad'}">${x.msg}${x.ok ? '' : html`<small>${x.line}</small>`}</span></li>`)}</ul>`;
 let draft = '';
+// Opens the person's own Apple shortcut, which starts a voice chat with Claude. The name must match the shortcut's exactly.
+const SHORTCUT = 'talk to claude', iPhone = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 A.logger = () => {
-  show('Logger', html`<p class="mut sm">One thing per line. Start with Work, Life or an activity.</p><textarea class="fi" id="logbox" style="margin-top:10px;font-family:ui-monospace,Menlo,monospace;font-size:16px" aria-label="Commands" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="- [ ] Work - Fix login - Due: Dec 28, 2026">${'\n' + draft}</textarea><div id="logout"></div>
+  show('Logger', html`<p class="mut sm">One thing per line. Start with Work, Life or an activity.</p>${iPhone ? html`<a class="chip" style="margin-top:10px;color:inherit;text-decoration:none" href="shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT)}">Talk to Claude</a>` : ''}<textarea class="fi" id="logbox" style="margin-top:10px;font-family:ui-monospace,Menlo,monospace;font-size:16px" aria-label="Commands" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="- [ ] Work - Fix login - Due: Dec 28, 2026">${'\n' + draft}</textarea><div id="logout"></div>
     <div class="fa stick">${S.undo ? html`<button class="btn d" data-a="logUndo">Undo last run</button>` : ''}<button class="btn" data-a="logCopy">Copy AI instructions</button><button class="btn p" data-a="logRun" id="logrun" disabled>Run</button></div>`);
   $('#logbox').oninput = preview; preview();
 };

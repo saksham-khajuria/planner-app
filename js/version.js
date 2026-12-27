@@ -1,2 +1,2 @@
 // Written by `npm run stamp`.
-export const RELEASE = 'Dec 24, 2026, 11:38 PM';
+export const RELEASE = 'Dec 27, 2026, 5:10 AM';

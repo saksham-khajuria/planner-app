@@ -27,6 +27,7 @@ npm run stamp                 # run before every push: updates the offline file 
 - A price on something done is an expense with the id `cost-` plus the id of what it was for, kept in step by `logCost`.
 - Lists (`S.lists`, with `want` items) hold things to buy or do one day. They are never due or scored. Giving a list or a thing a day makes a to-do that remembers where it came from in `list` or `want`. The rules are under "lists" in `js/logic.js`.
 - **Every feature goes in the logger too.** Anything a person can record in the app needs a line that `js/logger.js` or `js/paste.js` reads, and an entry in the AI instructions (`instructions()` in `js/logger.js`). `tests/lists.test.js` fails when a new kind of record has none.
+- Talk to Claude (Logger, iPhone and iPad only) opens the Apple shortcut named in `SHORTCUT` in `js/more.js`. It sends nothing; the answer is pasted into the box by hand.
 - Tiles open pages: register one in `PAGES` and link to it with `tile('kind|id', ...)`.
 - Choosing: `js/blocks/plan.js` is the picker under Right now and the Plan today window. `S.focus` is the one thing picked; it lets go when that is done or moved to a later day. `S.days[date].off` holds what was put aside for a day (`work` for a day off). An activity put on today is an open to-do with its name, and doing the activity uses it up.
 - The note above Right now (`js/blocks/pause.js`) shows one line a day in the theme's own words (`pause` in `js/looks.js`) and opens Plan today. It holds nothing to record.
